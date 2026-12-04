@@ -482,6 +482,11 @@ export function BookArchiveMode({
     })();
   }, [theme, isDark, webglFallback, displayMode]);
 
+  useEffect(() => {
+    if (displayMode !== 'shelf' || webglFallback || !sceneBooted) return;
+    void sceneRef.current?.setMeowModeAsync(lang === 'meow');
+  }, [lang, displayMode, webglFallback, sceneBooted]);
+
   // Initial reveal readiness + dataset sync + committed filter transition choreography
   useEffect(() => {
     if (!data) return;

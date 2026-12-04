@@ -3,15 +3,24 @@ import type { ChangeEvent, ReactNode } from 'react';
 import {
   Activity,
   BookOpen,
+  Cat,
   Check,
+  CircleAlert,
+  CircleArrowUp,
+  CircleCheck,
+  CircleX,
   Copy,
+  Download,
   ExternalLink,
   FolderOpen,
   Globe,
   ImagePlus,
   Info,
   Loader2,
+  Package,
   Palette,
+  Play,
+  RefreshCw,
   RotateCcw,
   Save,
   Settings2,
@@ -22,12 +31,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  cancelAppUpdateDownload,
+  checkAppUpdates,
+  openDownloadedAppUpdate,
+  startAppUpdateDownload,
+} from '../api';
+import {
   APP_VERSION,
   DEFAULT_FONT_SCALE,
   FONT_SCALE_MAX,
   FONT_SCALE_MIN,
   PROJECT_REPO_URL,
   clampFontScale,
+  formatBytes,
   getAccentPresets,
   getFontScalePresets,
   getThemeOptions,
@@ -36,6 +52,7 @@ import {
 import { useI18n } from '../i18n';
 import {
   AppConfig,
+  AppUpdateSnapshot,
   DownloadTarget,
   DownloadVariant,
   IpFamilyMode,
@@ -43,6 +60,8 @@ import {
   NetworkStatus,
   PreferredMirror,
   ProxyMode,
+  ReleaseAssetInfo,
+  ReleaseAssetKind,
   SearchSource,
   StableInstallMode,
   ThemeId,
@@ -56,6 +75,8 @@ interface SettingsModalProps {
   config: AppConfig | null;
   network: NetworkStatus | null;
   theme: ThemeId;
+  appUpdate?: AppUpdateSnapshot | null;
+  onUpdateSnapshot?: (snapshot: AppUpdateSnapshot) => void;
   activeExtractedColor?: string | null;
   onChangeTheme: (t: ThemeId) => void;
   onPreviewAppearance?: (patch: Partial<AppConfig> | null) => void;
@@ -118,11 +139,38 @@ function Section({
   );
 }
 
+function formatUpdateTimestamp(iso: string | null | undefined, lang: UiLanguage): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(lang === 'en' ? 'en-US' : 'zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getAssetKindLabel(kind: ReleaseAssetKind, t: (zh: string, en: string) => string): string {
+  switch (kind) {
+    case 'setup':
+      return t('安装版 Setup', 'Setup Installer');
+    case 'portable':
+      return t('单文件便携版', 'Portable EXE');
+    case 'zip':
+      return t('免安装压缩包', 'Portable ZIP');
+    default:
+      return t('安装包', 'Package');
+  }
+}
+
 export function SettingsModal({
   open,
   config,
   network,
   theme,
+  appUpdate = null,
+  onUpdateSnapshot,
   activeExtractedColor = null,
   onChangeTheme,
   onPreviewAppearance,
@@ -140,15 +188,36 @@ export function SettingsModal({
   const [bgError, setBgError] = useState<string | null>(null);
   const [bgUrlDraft, setBgUrlDraft] = useState('');
   const [copiedRepo, setCopiedRepo] = useState(false);
+  const [localUpdate, setLocalUpdate] = useState<AppUpdateSnapshot | null>(appUpdate);
+  const [checkingClick, setCheckingClick] = useState(false);
+  const [startingDownload, setStartingDownload] = useState(false);
+  const [selectedAssetName, setSelectedAssetName] = useState('');
+  const [updateActionError, setUpdateActionError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const prevOpenRef = useRef(false);
   const initialLangRef = useRef<UiLanguage>(lang);
+
+  useEffect(() => {
+    if (appUpdate) {
+      setLocalUpdate(appUpdate);
+    }
+  }, [appUpdate]);
+
+  useEffect(() => {
+    const check = (appUpdate ?? localUpdate)?.check;
+    if (!check || check.assets.length === 0) return;
+    setSelectedAssetName((prev) => {
+      if (prev && check.assets.some((a) => a.name === prev)) return prev;
+      return check.recommendedAsset || check.assets[0].name;
+    });
+  }, [appUpdate, localUpdate]);
 
   useEffect(() => {
     const justOpened = open && !prevOpenRef.current;
     prevOpenRef.current = open;
     if (justOpened) {
       initialLangRef.current = lang;
+      setUpdateActionError(null);
     }
     if (open && config) {
       setForm((prev) => ({
@@ -167,6 +236,76 @@ export function SettingsModal({
   }, [open, config]);
 
   if (!open || !form) return null;
+
+  const effectiveUpdate = appUpdate ?? localUpdate;
+  const updateCheck = effectiveUpdate?.check ?? null;
+  const updateDownload = effectiveUpdate?.download ?? null;
+  const isCheckingUpdates = checkingClick || Boolean(effectiveUpdate?.checking);
+  const isDownloadingUpdate = startingDownload || updateDownload?.state === 'downloading';
+  const activeUpdateError = updateActionError || effectiveUpdate?.lastError || null;
+  const selectedAsset: ReleaseAssetInfo | null =
+    updateCheck && updateCheck.assets.length > 0
+      ? updateCheck.assets.find((a) => a.name === selectedAssetName) ??
+        updateCheck.assets.find((a) => a.name === updateCheck.recommendedAsset) ??
+        updateCheck.assets[0]
+      : null;
+
+  const handleCheckUpdates = async () => {
+    setUpdateActionError(null);
+    setCheckingClick(true);
+    try {
+      const snap = await checkAppUpdates();
+      setLocalUpdate(snap);
+      onUpdateSnapshot?.(snap);
+    } catch (err) {
+      setUpdateActionError(
+        err instanceof Error ? err.message : t('检查更新失败，请稍后重试', 'Update check failed'),
+      );
+    } finally {
+      setCheckingClick(false);
+    }
+  };
+
+  const handleDownloadUpdate = async (assetOverride?: string) => {
+    const targetAsset = assetOverride || selectedAsset?.name || undefined;
+    setUpdateActionError(null);
+    setStartingDownload(true);
+    try {
+      const snap = await startAppUpdateDownload(targetAsset);
+      setLocalUpdate(snap);
+      onUpdateSnapshot?.(snap);
+    } catch (err) {
+      setUpdateActionError(
+        err instanceof Error ? err.message : t('启动下载失败', 'Failed to start update download'),
+      );
+    } finally {
+      setStartingDownload(false);
+    }
+  };
+
+  const handleCancelUpdateDownload = async () => {
+    setUpdateActionError(null);
+    try {
+      const snap = await cancelAppUpdateDownload();
+      setLocalUpdate(snap);
+      onUpdateSnapshot?.(snap);
+    } catch (err) {
+      setUpdateActionError(
+        err instanceof Error ? err.message : t('取消下载失败', 'Failed to cancel download'),
+      );
+    }
+  };
+
+  const handleOpenDownloadedUpdate = async (action: 'reveal' | 'launch') => {
+    setUpdateActionError(null);
+    try {
+      await openDownloadedAppUpdate(action);
+    } catch (err) {
+      setUpdateActionError(
+        err instanceof Error ? err.message : t('打开更新文件失败', 'Failed to open downloaded update'),
+      );
+    }
+  };
 
   const isElectron = !!window.electronAPI?.isElectron;
   const themeOptions = getThemeOptions(lang);
@@ -613,11 +752,12 @@ export function SettingsModal({
                   </div>
                 </div>
               </div>
-              <div className="segmented segmented-auto shrink-0">
+              <div data-no-meow="true" className="segmented segmented-auto shrink-0">
                 {(
                   [
-                    { id: 'zh', label: '简体中文' },
-                    { id: 'en', label: 'English' },
+                    { id: 'zh', label: '简体中文', isCat: false },
+                    { id: 'en', label: 'English', isCat: false },
+                    { id: 'meow', label: '喵~ (=^･ω･^=)', isCat: true },
                   ] as const
                 ).map((opt) => {
                   const active = (form.language || lang) === opt.id;
@@ -629,13 +769,14 @@ export function SettingsModal({
                         setLang(opt.id);
                         setForm((prev) => (prev ? { ...prev, language: opt.id } : prev));
                       }}
-                      className={
+                      className={`inline-flex items-center justify-center gap-1.5 ${
                         active
                           ? '!bg-surface-2 !px-3 !text-ink shadow-[inset_0_0_0_1px_var(--t-osu)]'
                           : '!px-3'
-                      }
+                      }`}
                     >
-                      {opt.label}
+                      {opt.isCat && <Cat className="h-3.5 w-3.5 shrink-0 text-osu-soft" />}
+                      <span>{opt.label}</span>
                     </button>
                   );
                 })}
@@ -1115,11 +1256,11 @@ export function SettingsModal({
             />
           </Section>
 
-          {/* 5. About, Version, Open-Source Repo & Onboarding */}
+          {/* 5. About, Version, Update Checker, Open-Source Repo & Onboarding */}
           <Section
             index={5}
             title={t('关于与帮助', 'About & Help')}
-            hint={t('版本信息、开源仓库与新手引导', 'Version, GitHub repo & setup wizard')}
+            hint={t('版本信息、检查更新、开源仓库与新手引导', 'Version, updates, GitHub repo & setup wizard')}
             icon={<Info className="h-3.5 w-3.5 shrink-0 text-osu-soft" />}
           >
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-hairline bg-surface-2/65 px-3.5 py-2.5">
@@ -1133,6 +1274,9 @@ export function SettingsModal({
                     <span className="font-mono rounded-full border border-osu/35 bg-osu/10 px-2 py-0.5 text-[0.71875rem] font-bold text-osu-soft tabular-nums">
                       v{APP_VERSION}
                     </span>
+                    <span className="chip font-mono border-hairline bg-surface-1 text-ink-2">
+                      {isElectron ? t('Electron 桌面版', 'Electron Desktop') : t('Web 浏览器版', 'Web Browser')}
+                    </span>
                   </div>
                   <div className="truncate text-[0.75rem] font-medium text-ink-3">
                     {t(
@@ -1143,10 +1287,390 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <span className="chip font-mono border-hairline bg-surface-1 text-ink-2">
-                {isElectron ? t('Electron 桌面版', 'Electron Desktop') : t('Web 浏览器版', 'Web Browser')}
-              </span>
+              <button
+                type="button"
+                disabled={isCheckingUpdates || isDownloadingUpdate}
+                onClick={() => void handleCheckUpdates()}
+                className="btn btn-sm shrink-0 border-osu/35 bg-osu/10 text-osu-soft hover:border-osu/55 hover:bg-osu/16"
+              >
+                {isCheckingUpdates ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {isCheckingUpdates ? t('正在检查更新...', 'Checking...') : t('检查更新', 'Check for Updates')}
+                </span>
+              </button>
             </div>
+
+            {(isCheckingUpdates ||
+              updateCheck ||
+              activeUpdateError ||
+              (updateDownload && updateDownload.state !== 'idle')) && (
+              <div className="space-y-2.5 rounded-[10px] border border-hairline bg-surface-2/55 p-3">
+                {isCheckingUpdates && !updateCheck && (
+                  <div className="flex items-center gap-2 text-[0.8125rem] font-medium text-ink-2">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-osu-soft" />
+                    <span>
+                      {t('正在连接 GitHub 检查最新版本...', 'Connecting to GitHub to check for updates...')}
+                    </span>
+                  </div>
+                )}
+
+                {activeUpdateError && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-[0.8125rem]">
+                    <div className="flex min-w-0 items-center gap-2 text-bad">
+                      <CircleAlert className="h-4 w-4 shrink-0" />
+                      <span className="break-words font-medium">{activeUpdateError}</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isCheckingUpdates}
+                        onClick={() => void handleCheckUpdates()}
+                        className="btn btn-sm"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>{t('重试检查', 'Retry')}</span>
+                      </button>
+                      <a
+                        href={`${PROJECT_REPO_URL}/releases`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => openExternalLink(e, `${PROJECT_REPO_URL}/releases`)}
+                        className="btn btn-sm"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        <span>{t('Releases', 'Releases')}</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {updateCheck && !updateCheck.hasUpdate && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-emerald-500/35 bg-emerald-500/10 px-3 py-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <CircleCheck className="h-4 w-4 shrink-0 text-ok" />
+                      <div className="min-w-0 text-[0.8125rem]">
+                        <div className="font-semibold text-ink">
+                          {t(
+                            `当前已是最新版本 (v${updateCheck.currentVersion})`,
+                            `You're up to date (v${updateCheck.currentVersion})`,
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[0.75rem] font-medium text-ink-3">
+                          {updateCheck.latestVersion !== updateCheck.currentVersion && (
+                            <span>
+                              {t(
+                                `GitHub 最新正式版 v${updateCheck.latestVersion}`,
+                                `Latest GitHub release v${updateCheck.latestVersion}`,
+                              )}
+                            </span>
+                          )}
+                          {updateCheck.checkedAt && (
+                            <span>
+                              {t('检查于', 'Checked')} {formatUpdateTimestamp(updateCheck.checkedAt, lang)}
+                            </span>
+                          )}
+                          {updateCheck.routeUsed && (
+                            <span className="chip font-mono border-hairline bg-surface-1 px-1.5 py-0 text-[0.6875rem]">
+                              {updateCheck.routeUsed === 'proxy' ? t('代理', 'Proxy') : t('直连', 'Direct')}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <a
+                      href={updateCheck.htmlUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => openExternalLink(e, updateCheck.htmlUrl)}
+                      className="btn btn-sm shrink-0"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{t('查看发布页', 'View Release')}</span>
+                    </a>
+                  </div>
+                )}
+
+                {updateCheck && updateCheck.hasUpdate && (
+                  <div className="space-y-2.5 rounded-[9px] border border-osu/45 bg-osu/6 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <CircleArrowUp className="h-4 w-4 shrink-0 text-osu-soft" />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-[0.875rem] font-bold text-ink">
+                              {t(
+                                `发现新版本 v${updateCheck.latestVersion}`,
+                                `New Version Available: v${updateCheck.latestVersion}`,
+                              )}
+                            </span>
+                            <span className="font-mono rounded-full border border-osu/40 bg-osu/12 px-2 py-0.5 text-[0.71875rem] font-bold text-osu-soft tabular-nums">
+                              v{updateCheck.currentVersion} → v{updateCheck.latestVersion}
+                            </span>
+                            {updateCheck.routeUsed && (
+                              <span className="chip font-mono border-hairline bg-surface-1 px-1.5 py-0 text-[0.6875rem]">
+                                {updateCheck.routeUsed === 'proxy' ? t('代理', 'Proxy') : t('直连', 'Direct')}
+                              </span>
+                            )}
+                          </div>
+                          {updateCheck.publishedAt && (
+                            <div className="text-[0.75rem] font-medium text-ink-3">
+                              {t('发布于', 'Published')} {formatUpdateTimestamp(updateCheck.publishedAt, lang)}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <a
+                        href={updateCheck.htmlUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => openExternalLink(e, updateCheck.htmlUrl)}
+                        className="btn btn-sm shrink-0"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>{t('查看发布页', 'Release Page')}</span>
+                      </a>
+                    </div>
+
+                    {updateCheck.releaseNotes.trim() && (
+                      <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-[8px] border border-hairline bg-surface-1/80 p-2.5 font-sans text-[0.75rem] leading-relaxed text-ink-2">
+                        {updateCheck.releaseNotes.trim()}
+                      </pre>
+                    )}
+
+                    {updateCheck.assets.length > 0 && (
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                        {updateCheck.assets.map((asset) => {
+                          const active = selectedAsset?.name === asset.name;
+                          const recommended = updateCheck.recommendedAsset === asset.name;
+                          return (
+                            <button
+                              key={asset.id || asset.name}
+                              type="button"
+                              disabled={isDownloadingUpdate}
+                              onClick={() => setSelectedAssetName(asset.name)}
+                              className={`flex min-w-0 flex-col gap-1 rounded-[8px] border px-2.5 py-2 text-left transition-colors ${
+                                active
+                                  ? 'border-osu/65 bg-surface-1 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--t-osu)_35%,transparent)]'
+                                  : 'border-hairline bg-surface-1/60 hover:border-hairline-strong hover:bg-surface-1'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="inline-flex min-w-0 items-center gap-1 text-[0.75rem] font-bold text-ink">
+                                  <Package className="h-3 w-3 shrink-0 text-osu-soft" />
+                                  <span className="truncate">{getAssetKindLabel(asset.kind, t)}</span>
+                                </span>
+                                {recommended && (
+                                  <span className="chip shrink-0 border-osu/40 bg-osu/12 px-1.5 py-0 text-[0.65625rem] text-osu-soft">
+                                    {t('推荐', 'Rec')}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="truncate font-mono text-[0.6875rem] text-ink-3" title={asset.name}>
+                                {asset.name}
+                              </div>
+                              <div className="font-mono text-[0.6875rem] font-semibold text-ink-2 tabular-nums">
+                                {asset.size > 0 ? formatBytes(asset.size) : '—'}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {selectedAsset ? (
+                        <button
+                          type="button"
+                          disabled={isDownloadingUpdate}
+                          onClick={() => void handleDownloadUpdate(selectedAsset.name)}
+                          className="btn btn-primary btn-sm"
+                        >
+                          {isDownloadingUpdate ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {t('从 GitHub 下载新版本', 'Download Update from GitHub')}
+                            {selectedAsset.size > 0 ? ` (${formatBytes(selectedAsset.size)})` : ''}
+                          </span>
+                        </button>
+                      ) : null}
+
+                      <a
+                        href={selectedAsset?.downloadUrl || updateCheck.htmlUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) =>
+                          openExternalLink(e, selectedAsset?.downloadUrl || updateCheck.htmlUrl)
+                        }
+                        className="btn btn-sm"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>{t('浏览器直接下载', 'Download in Browser')}</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {updateDownload && updateDownload.state !== 'idle' && (
+                  <div
+                    className={`space-y-2 rounded-[8px] border px-3 py-2.5 text-[0.8125rem] ${
+                      updateDownload.state === 'completed'
+                        ? 'border-emerald-500/40 bg-emerald-500/10'
+                        : updateDownload.state === 'failed'
+                          ? 'border-rose-500/35 bg-rose-500/10'
+                          : 'border-hairline bg-surface-1/80'
+                    }`}
+                  >
+                    {updateDownload.state === 'downloading' && (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-osu-soft" />
+                            <span className="truncate font-mono text-[0.78125rem] font-semibold text-ink">
+                              {updateDownload.assetName}
+                            </span>
+                            {updateDownload.routeUsed && (
+                              <span className="chip font-mono border-hairline bg-surface-2 px-1.5 py-0 text-[0.6875rem]">
+                                {updateDownload.routeUsed === 'proxy'
+                                  ? t('代理', 'Proxy')
+                                  : t('直连', 'Direct')}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelUpdateDownload()}
+                            className="btn btn-sm shrink-0"
+                          >
+                            <CircleX className="h-3.5 w-3.5" />
+                            <span>{t('取消下载', 'Cancel')}</span>
+                          </button>
+                        </div>
+
+                        <div className="meter h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                          <span
+                            className="block h-full bg-osu transition-[width] duration-150"
+                            style={{ width: `${Math.max(2, Math.min(100, updateDownload.progress))}%` }}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[0.75rem] text-ink-3 tabular-nums">
+                          <span>
+                            {formatBytes(updateDownload.downloadedBytes)} /{' '}
+                            {updateDownload.totalBytes ? formatBytes(updateDownload.totalBytes) : '...'} (
+                            {updateDownload.progress}%)
+                          </span>
+                          <span>{formatBytes(updateDownload.speedBps)}/s</span>
+                        </div>
+                      </>
+                    )}
+
+                    {updateDownload.state === 'completed' && (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 font-semibold text-ok">
+                            <CircleCheck className="h-4 w-4 shrink-0" />
+                            <span>
+                              {t(
+                                `已从 GitHub 下载完成 (${updateDownload.assetName || ''})`,
+                                `Downloaded from GitHub (${updateDownload.assetName || ''})`,
+                              )}
+                            </span>
+                          </div>
+                          {updateDownload.savePath && (
+                            <div
+                              className="truncate font-mono text-[0.71875rem] text-ink-3"
+                              title={updateDownload.savePath}
+                            >
+                              {updateDownload.savePath}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDownloadedUpdate('launch')}
+                            className="btn btn-primary btn-sm"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            <span>
+                              {updateDownload.assetName?.toLowerCase().endsWith('.exe')
+                                ? t('运行安装程序', 'Run Installer')
+                                : t('打开文件', 'Open File')}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDownloadedUpdate('reveal')}
+                            className="btn btn-sm"
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" />
+                            <span>{t('打开所在文件夹', 'Open Folder')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {(updateDownload.state === 'failed' || updateDownload.state === 'cancelled') && (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2 text-ink-2">
+                          <CircleAlert
+                            className={`h-4 w-4 shrink-0 ${
+                              updateDownload.state === 'failed' ? 'text-bad' : 'text-warn'
+                            }`}
+                          />
+                          <span className="truncate font-medium">
+                            {updateDownload.error ||
+                              (updateDownload.state === 'cancelled'
+                                ? t('已取消下载', 'Download cancelled')
+                                : t('下载失败', 'Download failed'))}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDownloadUpdate(
+                                updateDownload.assetName || selectedAsset?.name,
+                              )
+                            }
+                            className="btn btn-sm"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>{t('重新下载', 'Retry Download')}</span>
+                          </button>
+                          {(updateDownload.downloadUrl || updateCheck?.htmlUrl) && (
+                            <a
+                              href={updateDownload.downloadUrl || updateCheck?.htmlUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) =>
+                                openExternalLink(
+                                  e,
+                                  updateDownload.downloadUrl || updateCheck?.htmlUrl || PROJECT_REPO_URL,
+                                )
+                              }
+                              className="btn btn-sm"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>{t('浏览器下载', 'Browser')}</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-col gap-2 rounded-[10px] border border-hairline bg-surface-2/55 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 space-y-0.5">

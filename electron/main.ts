@@ -43,7 +43,7 @@ let overlayExpandedHeight = 660;
 let overlayCompact = false;
 let quitting = false;
 let hiddenToTray = false;
-let currentLanguage: 'zh' | 'en' = 'zh';
+let currentLanguage: 'zh' | 'en' | 'meow' = 'zh';
 
 function resolveAppIconPath(): string {
   const baseDir = path.resolve(__dirname, '..');
@@ -103,7 +103,7 @@ function loadInitialOverlayPrefs(): void {
     if (typeof parsed.theme === 'string' && THEME_ELECTRON_BG[parsed.theme]) {
       initialMainBg = THEME_ELECTRON_BG[parsed.theme];
     }
-    currentLanguage = parsed.language === 'en' ? 'en' : 'zh';
+    currentLanguage = parsed.language === 'en' ? 'en' : parsed.language === 'meow' ? 'meow' : 'zh';
   } catch {
     // Ignore unreadable config
   }
@@ -248,41 +248,47 @@ function sendMusicCommand(cmd: 'toggle' | 'prev' | 'next'): void {
 function updateTrayMenu(): void {
   if (!tray) return;
   const isEn = currentLanguage === 'en';
+  const isMeow = currentLanguage === 'meow';
+  tray.setToolTip(isMeow ? '喵~ OSU!Manager! (=^･ω･^=)' : 'OSU!Manager!');
   const menu = Menu.buildFromTemplate([
     {
-      label: isEn ? 'Play / Pause Music' : '播放 / 暂停音乐',
+      label: isMeow ? '喵呜 / 暂停音乐 ~' : isEn ? 'Play / Pause Music' : '播放 / 暂停音乐',
       click: () => {
         sendMusicCommand('toggle');
       },
     },
     {
-      label: isEn ? 'Previous Track' : '上一曲',
+      label: isMeow ? '上一首喵~' : isEn ? 'Previous Track' : '上一曲',
       click: () => {
         sendMusicCommand('prev');
       },
     },
     {
-      label: isEn ? 'Next Track' : '下一曲',
+      label: isMeow ? '下一首喵！' : isEn ? 'Next Track' : '下一曲',
       click: () => {
         sendMusicCommand('next');
       },
     },
     { type: 'separator' },
     {
-      label: isEn ? `Toggle In-Game Overlay (${currentHotkey})` : `切换游戏内浮窗 (${currentHotkey})`,
+      label: isMeow
+        ? `哈基米浮窗 (${currentHotkey}) (=^･^=)`
+        : isEn
+          ? `Toggle In-Game Overlay (${currentHotkey})`
+          : `切换游戏内浮窗 (${currentHotkey})`,
       click: () => {
         toggleOverlayWindow();
       },
     },
     {
-      label: isEn ? 'Show Main Window' : '显示主窗口',
+      label: isMeow ? '呼唤主窗口喵~' : isEn ? 'Show Main Window' : '显示主窗口',
       click: () => {
         showMainWindow();
       },
     },
     { type: 'separator' },
     {
-      label: isEn ? 'Quit OSU!Manager!' : '退出 OSU!Manager!',
+      label: isMeow ? "退出喵呜 (ฅ'ω'ฅ)" : isEn ? 'Quit OSU!Manager!' : '退出 OSU!Manager!',
       click: () => {
         quitting = true;
         if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.destroy();
@@ -307,7 +313,7 @@ function createTray(): void {
     const iconImg = nativeImage.createFromPath(iconPath).resize({ width: 20, height: 20 });
     tray = new Tray(iconImg);
   }
-  tray.setToolTip('OSU!Manager!');
+  tray.setToolTip(currentLanguage === 'meow' ? '喵~ OSU!Manager! (=^･ω･^=)' : 'OSU!Manager!');
   tray.on('click', () => {
     if (hiddenToTray || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) {
       showMainWindow();
@@ -320,9 +326,13 @@ function createTray(): void {
 
 function registerOverlayHotkey(hotkey: string): { ok: boolean; error?: string } {
   const isEn = currentLanguage === 'en';
+  const isMeow = currentLanguage === 'meow';
   const trimmed = hotkey.trim();
   if (!trimmed) {
-    return { ok: false, error: isEn ? 'Shortcut cannot be empty' : '快捷键不能为空' };
+    return {
+      ok: false,
+      error: isMeow ? '喵？快捷键不能为空哈！' : isEn ? 'Shortcut cannot be empty' : '快捷键不能为空',
+    };
   }
   const previous = currentHotkey;
   globalShortcut.unregisterAll();
@@ -352,9 +362,11 @@ function registerOverlayHotkey(hotkey: string): { ok: boolean; error?: string } 
   }
   return {
     ok: false,
-    error: isEn
-      ? `Failed to register global shortcut "${trimmed}" (may conflict with another app)`
-      : `无法注册全局快捷键 "${trimmed}"（可能与系统或其他软件冲突）`,
+    error: isMeow
+      ? `哈气！喵呜注册不到 "${trimmed}" 快捷键啦 (ΦωΦ)`
+      : isEn
+        ? `Failed to register global shortcut "${trimmed}" (may conflict with another app)`
+        : `无法注册全局快捷键 "${trimmed}"（可能与系统或其他软件冲突）`,
   };
 }
 
@@ -449,7 +461,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('app:version', () => app.getVersion());
 
   ipcMain.handle('app:setLanguage', (_event, lang: string) => {
-    currentLanguage = lang === 'en' ? 'en' : 'zh';
+    currentLanguage = lang === 'en' ? 'en' : lang === 'meow' ? 'meow' : 'zh';
     updateTrayMenu();
   });
 

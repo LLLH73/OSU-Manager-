@@ -24,7 +24,7 @@
 | **Lazer 待导入目录** | `D:\OSU\Downloads\lazer-import` | Lazer 未运行时暂存 `.osz`，支持一键批量导入 |
 | **本地代理** | `127.0.0.1:6174` (`proxyMode: "auto"`) | 国内镜像直连优先，海外源优先探测 `6174` 代理 |
 | **账号要求** | **完全免登录** | 必须保证不填任何 osu! 账号 / Cookie 即可搜索、试听、下载 |
-| **界面审美与习惯** | Impeccable 克制极简 | 默认中文 (`language: 'zh'`)，支持在设置/引导内无缝切换 `简体中文 / English`；默认瓷器白 (`light`) + Lazer 视图 + 75% 全窗封面背景动态取色 + 8 套主题 + 默认 120% 字号 (`85%–125%`) |
+| **界面审美与习惯** | Impeccable 克制极简 | 默认中文 (`language: 'zh'`)，支持在设置内无缝切换 `简体中文 / English / 喵~ (=^･ω･^=)`（`'zh' \| 'en' \| 'meow'` 彩蛋模式）；默认瓷器白 (`light`) + Lazer 视图 + 75% 全窗封面背景动态取色 + 8 套主题 + 默认 120% 字号 (`85%–125%`) |
 
 > **关键警告**：
 > - `data/` 目录（含用户的 `config.json`、`lazer-scan-cache.json`、封面/试听缓存、`data/logs/server.log`）已被 `.gitignore` 忽略，**绝不要提交到 Git**，测试时也**绝不要覆盖或清空用户的 Stable/Lazer 真实路径或 6174 代理配置**。
@@ -42,8 +42,8 @@
 | 文件 | 职责 |
 | :--- | :--- |
 | `server/index.ts` | Express 路由入口、SSE `/api/events`、托管生产构建 `dist/`、`startServer()` |
-| `server/config.ts` | 读写 `config.json`，规范化 `proxyPort` / `concurrency` / `viewMode` / `language` (`zh`\|`en`) / `onboardingCompleted`，初始化 `data/` 及 `data/logs/` |
-| `server/i18n.ts` | 后端轻量双语助手（`getServerLang`, `isServerEn`, `st(zh, en)`），读取已配置 `language` 供 API 提示、镜像名称与错误信息随动切换 |
+| `server/config.ts` | 读写 `config.json`，规范化 `proxyPort` / `concurrency` / `viewMode` / `language` (`zh`\|`en`\|`meow`) / `onboardingCompleted`，初始化 `data/` 及 `data/logs/` |
+| `server/i18n.ts` | 后端轻量多语言助手（`getServerLang`, `isServerEn`, `isServerMeow`, `meowifyServer`, `st(zh, en)`），读取已配置 `language` 供 API 提示、镜像名称与错误信息随动切换（支持喵星语彩蛋） |
 | `server/envDetect.ts` | 跨机器本机环境与端口探测器：扫描多盘符 Stable 目录、解析 Lazer `storage.ini`、识别 `osu!.exe`、并发 TCP 探测代理端口与 IPv6 就绪状态 |
 | `server/types.ts` | 后端核心类型（`AppConfig`, `UiLanguage`, `DetectedEnvironment`, `SongViewMode`, `ThemeId`, `SearchFilters`, `NormalizedBeatmapset`, `DownloadTask` 等） |
 | `server/logger.ts` | 零依赖结构化运行日志，输出至控制台与 `data/logs/server.log`（>2 MB 自动轮转至 `.1`），提供 `readRecentLogs()` |
@@ -64,30 +64,33 @@
 | `server/media.ts` | 封面图（支持 `?hd=1` 原画级 `fullsize.jpg` 优先拉取与独立 `cache/covers-hd/` 磁盘 LRU 缓存）与 MP3 音频试听代理 |
 | `server/preview.ts` | Mania `.osu` 解析（红线 BPM + 绿线 SV + Barline + NPS 密度）、本地/ZIP/`cache/osz` 音源查找、`206 Range` 音频流与背景图输出 |
 | `server/skins.ts` | 扫描 `D:\OSU\Skins` 与 `osu!.<user>.cfg` 激活皮肤、解析 `[Mania]` `skin.ini`、内置 3 套皮肤、PerCy 超长 LN PNG 无损前 2048 行扫描线裁切 (`cropPngTopRows`) |
+| `server/updater.ts` | **新增**：GitHub Releases 检查更新与流式下载器（`checkForUpdates`, `compareSemver`, `startUpdateDownload`, `cancelUpdateDownload`, `openDownloadedUpdate`），支持代理/直连路由、域名白名单、`.part` 断点清理与打开安装程序/文件夹 |
 
 #### 主要 HTTP / SSE 接口
 - 健康与日志：`GET /api/health`、`GET /api/logs?lines=120`
+- 应用更新：`GET /api/update/status`、`POST /api/update/check`、`POST /api/update/download`、`POST /api/update/cancel`、`POST /api/update/open`
 - 配置与网络：`GET /api/config`、`PUT /api/config`、`GET/POST /api/config/detect-env`、`POST /api/config/background`、`DELETE /api/config/background`、`GET /api/network/status`、`POST /api/network/benchmark`
 - Filter 存档：`GET /api/filter-archives`、`POST /api/filter-archives`、`PUT /api/filter-archives/:id`、`DELETE /api/filter-archives/:id`
 - 本地 Book 档案库与音乐台接口：`GET /api/books`、`GET /api/books/:bookKey`、`GET /api/books/:bookKey/cover`、`GET /api/books/:bookKey/audio`、`GET /api/books/:bookKey/rhythm`、`GET/POST/PUT/DELETE /api/playlists`
 - 搜索、PP 与媒体：`GET /api/search`（含 `minPp`/`maxPp`/`ppAccuracy`/`ppRate`/`ppMisses`/`ppMaRatio`/`ppClassic`/`ppEz`/`ppNf`/`ppIncludeUnranked`）、`GET /api/pp/exact-sr`（读取本地已安装 Mania `.osu` 计算精确倍速 SR）、`POST /api/gacha/draw`（随机抽取未安装非本地谱面卡池，支持 `1–20` 张与 7 种编号卡池）、`GET/POST/PUT/DELETE /api/gacha/collections*`（心动曲库多分组持久化读写与分组批量操作）、`GET /api/beatmapset/:id`、`GET /api/media/cover/:id`、`GET /api/media/preview/:id`、`GET /api/media/custom-bg`
 - 预览与皮肤：`GET /api/preview/beatmapset/:setId`、`GET /api/preview/beatmapset/:setId/chart/:index`、`GET /api/preview/beatmapset/:setId/audio/:index`、`GET /api/preview/beatmapset/:setId/bg/:index`、`GET /api/skins`、`GET /api/skins/:skinId/mania`、`GET /api/skins/:skinId/asset`
 - 本地曲库、Lazer 与游戏加载/启动：`GET /api/library/status`、`POST /api/library/rescan`、`GET /api/library/diff`、`POST /api/library/sync-to-lazer`、`POST /api/library/open-folder`（支持 `subFolder`）、`GET /api/lazer/pending`、`POST /api/lazer/import-pending`、`DELETE /api/lazer/pending`、`POST /api/game/load`、`POST /api/game/launch`
-- 下载、快速批量与实时推送：`GET /api/downloads`、`POST /api/downloads`、`POST /api/downloads/batch`、`POST /api/downloads/:id/cancel`、`POST /api/downloads/:id/retry`、`DELETE /api/downloads/completed`、`GET/POST /api/fast-batch/(status|start|pause|resume|stop|clear)`、SSE `GET /api/events`（事件：`downloads`, `network`, `library`, `fast-batch`）
+- 下载、快速批量与实时推送：`GET /api/downloads`、`POST /api/downloads`、`POST /api/downloads/batch`、`POST /api/downloads/:id/cancel`、`POST /api/downloads/:id/retry`、`DELETE /api/downloads/completed`、`GET/POST /api/fast-batch/(status|start|pause|resume|stop|clear)`、SSE `GET /api/events`（事件：`downloads`, `network`, `library`, `fast-batch`, `app-update`）
 
 ### 3.3 前端界面 (`src/`, React 19 + Vite 6 + Tailwind CSS v4)
 | 文件 | 职责 |
 | :--- | :--- |
 | `src/main.tsx` | 引入离线 `@fontsource` Lazer 风格四字体（`Quicksand`, `Outfit`, `Exo 2`, `Noto Sans SC` 400/500/600/700 + `JetBrains Mono`），按 `?mode=overlay` 路由挂载 `OverlayApp` 或 `App` |
 | `src/index.css` | 8 套主题 CSS Token（默认 `:root[data-theme="light"]` 瓷器白）、Tailwind `@theme inline` 固定 `--spacing: 4px` 与 `--ui-font-scale`（默认 `1.2`）、`.song-list-row` / `.modal-surface` GPU 合成隔离规则、Lazer 字体工具类、`.segmented-compact`/`.segmented-auto`、卡片金框、Lazer 轮盘动效样式 |
-| `src/i18n.tsx` | 前端轻量零外部依赖双语运行时（`I18nProvider`, `useI18n`, `tx(zh, en, lang?)`, `setGlobalLang`），通过 `osu_mgr_lang` localStorage 与 `<html lang>` 实现主窗口与浮窗实时同步切换 |
-| `src/App.tsx` | 主工作区状态中心（配置与 `language` 持久化同步、SSE 订阅、全窗双缓冲封面背景与主色调取色、侧栏/筛选折叠与进入音乐台/随机抽卡时自动收起主左侧栏、主题/视图模式持久化、Lazer 按钮旁「随机抽卡」入口与 `<GachaStudio>` 切换、动态代理端口测速 Toast、滚底自动加载、批量选择与快速批量弹窗调度、`useCallback` 稳定列表回调） |
-| `src/constants.ts` | 8 套主题元信息 (`THEME_OPTIONS`)、10 组强调色预设、`DEFAULT_FONT_SCALE = 1.2`、双语工厂函数（`getViewModeOptions`, `getThemeOptions`, `getWorkflowPresets`, `getSortFields`, `getTargetMeta`, `getVariantOptions` 等）、官网光谱星数色阶 `getStarColor()` / `getStarSpectrum()`、统一双语 `getLnCategory()` |
+| `src/i18n.tsx` | 前端轻量零外部依赖多语运行时（`I18nProvider`, `useI18n`, `tx(zh, en, lang?)`, `maybeMeow`, `normalizeLang`, `setGlobalLang`），通过 `osu_mgr_lang` localStorage 与 `<html lang>` 实现主窗口与浮窗实时同步切换，并在 `'meow'` 模式下挂载全局 `MutationObserver` |
+| `src/utils/meowify.ts` | **新增**：确定性等宽喵星语转换器（`meowify`、`isProducedMeow`、`maybeMeow`）与 React 安全 DOM `MutationObserver` (`startMeowDomObserver`)，支持全界面喵言替换与无损还原（跳过 `[data-no-meow="true"]` 与输入框值） |
+| `src/App.tsx` | 主工作区状态中心（配置与 `language` 持久化同步、SSE 订阅含 `app-update`、全窗双缓冲封面背景与主色调取色、侧栏/筛选折叠与进入音乐台/随机抽卡时自动收起主左侧栏、主题/视图模式持久化、Lazer 按钮旁「随机抽卡」入口与 `<GachaStudio>` 切换、动态代理端口测速 Toast、滚底自动加载、批量选择与快速批量弹窗调度、`useCallback` 稳定列表回调） |
+| `src/constants.ts` | 8 套主题元信息 (`THEME_OPTIONS`)、10 组强调色预设、`DEFAULT_FONT_SCALE = 1.2`、多语言工厂函数（`getViewModeOptions`, `getThemeOptions`, `getWorkflowPresets`, `getSortFields`, `getTargetMeta`, `getVariantOptions` 等）、官网光谱星数色阶 `getStarColor()` / `getStarSpectrum()`、统一 `getLnCategory()` |
 | `src/utils/themeColor.ts` | Canvas 24-bin 色相主色调提取器 (`extractDominantColor`) 与动态强调色 CSS 变量推导/应用 (`deriveAccentVariables`, `applyAccentVariables`, `clearAccentVariables`) |
 | `src/utils/pp.ts` | Ranked PP 准度制计算引擎（对齐 `ppy/osu` 官方 Mania 公式含 `Lazer 305`/`Classic 300` 换算、35 组 `NM / DT / HT / 变速` 情景预设与双语展示文案、`localStorage` 自定义情景持久化、`calculateBeatmapPp`, `getQuickPpSummary`, `getBeatmapsetPpBadge`, `extractPpScenarioFromFilters`, `formatPpScenarioShort`, `isRankedForPp`） |
 | `src/utils/filterArchive.ts` | Filter 存档筛选净化、双语自动命名、语义摘要标签提取与创建时间格式化工具 |
-| `src/utils/maniaEngine.ts` | osu!mania Canvas2D 轨道渲染器（480p 坐标、BPM+SV 时间轴、PerCy `NoteBodyStyle` 0/1/2）与右侧滚动缩略图绘制引擎 |
-| `src/api.ts` | 前端 REST 封装（含随机抽卡 `drawGachaBeatmapsets`、`fetchGachaCollections`/分组与收藏 CRUD、Book 档案库、自定义壁纸、IPv6 网络状态、快速批量下载与游戏客户端启动接口） |
+| `src/utils/maniaEngine.ts` | osu!mania Canvas2D 轨道渲染器（480p 坐标、BPM+SV 时间轴、PerCy `NoteBodyStyle` 0/1/2）与右侧滚动缩略图绘制引擎（支持 `'meow'` 模式 HUD 替换） |
+| `src/api.ts` | 前端 REST 封装（含 `/api/update/*` 更新检查/下载接口、随机抽卡 `drawGachaBeatmapsets`、`fetchGachaCollections`/分组与收藏 CRUD、Book 档案库、自定义壁纸、IPv6 网络状态、快速批量下载与游戏客户端启动接口） |
 | `src/types.ts` | 与后端对齐的前端 TypeScript 类型 |
 | `src/components/TitleBar.tsx` | 无边框顶部栏（左侧栏与右侧存档栏折叠按钮、单色粗线 `OM` 图标 `LaneEmblem` + `OSU!Manager!`、浮窗开关、8 主题分组弹窗、动态代理端口/直连状态按钮、镜像延迟、窗口控制） |
 | `src/components/SideRail.tsx` | `pbakaus/impeccable` 风格可折叠左侧栏（三段工作区模式切换、并排 `Book 档案库 / 3D Books \| OSU 音乐台 / OSU! Audio` 入口、目标三段胶囊、下划线变体、5px 圆点预设、单线双端曲库摘要、并排「启动 Stable / Lazer」按钮、快速批量/队列/设置入口） |
@@ -127,7 +130,7 @@
 | `src/components/DownloadDrawer.tsx` | 下载任务队列（含完成态预览/再加载按钮）与 Lazer 待导入队列批量导入抽屉 |
 | `src/components/FastBatchModal.tsx` | 极简纯文本「快速批量下载」工作台（目标数量 1–500、IPv6/直连分流、多镜像高并发与实时传输遥测） |
 | `src/components/LibrarySyncModal.tsx` | 双端曲库比对与 Stable→Lazer 零流量同步弹窗 |
-| `src/components/SettingsModal.tsx` | 客户端路径浏览、动态代理/IPv6 网络协议与镜像测速、`简体中文 / English` 界面语言切换（`segmented-auto` 防截断，即时预览/取消回滚/保存持久化）、8 主题/10 预设+自由取色强调色、界面字体大小缩放 (`85%–125%`，默认 `120%`)、自定义背景图与透明度 (`4%–100%`，默认 `75%`)、动态开关、浮窗热键、可选官方 Cookie 与「关于与帮助」（`v1.16.2` 版本号、GitHub 开源地址、重新观看新手引导）弹窗 |
+| `src/components/SettingsModal.tsx` | 客户端路径浏览、动态代理/IPv6 网络协议与镜像测速、`简体中文 / English / 喵~ (=^･ω･^=)` 界面语言切换（`segmented-auto` + `data-no-meow` 防截断，即时预览/取消回滚/保存持久化）、8 主题/10 预设+自由取色强调色、界面字体大小缩放 (`85%–125%`，默认 `120%`)、自定义背景图与透明度 (`4%–100%`，默认 `75%`)、动态开关、浮窗热键、可选官方 Cookie 与「关于与帮助」（`v1.17.0` 版本号、GitHub 检查更新与流式下载器、开源地址、重新观看新手引导）弹窗 |
 | `src/components/OnboardingModal.tsx` | 首次安装 6 步交互式环境配置与新手引导向导（右上角含 `中文 / EN` 快速切换、调用 `/api/config/detect-env` 探测多盘符客户端路径与本机代理端口，支持代理模式/端口预设、下载策略、实时主题/字号预览、配置摘要保存及防输入框箭头误触） |
 | `src/components/SelectField.tsx` | 统一下拉封装（支持 `<optgroup>` 嵌套匹配，解决 Chromium 原生箭头重叠问题） |
 | `src/components/gacha/gachaSketch.ts` | 参考 `Funkierry/the-masses-travels` 移植的确定性手绘 SVG 几何原语（过头抖动星环 `ring`、拱曲延展标尺 `rule`、毛笔 `brush`、光刃 `blade`、裁切角 `crops` 与星座连接） |

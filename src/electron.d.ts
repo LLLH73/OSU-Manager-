@@ -22,7 +22,7 @@ export interface ElectronAPI {
   selectFile: (defaultPath?: string, filters?: FileDialogFilter[]) => Promise<string | null>;
   openExternal: (url: string) => Promise<void>;
   getAppVersion: () => Promise<string>;
-  setLanguage?: (lang: 'zh' | 'en') => Promise<void>;
+  setLanguage?: (lang: 'zh' | 'en' | 'meow') => Promise<void>;
 
   // Overlay APIs
   toggleOverlay: () => Promise<boolean>;

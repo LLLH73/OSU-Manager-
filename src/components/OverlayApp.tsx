@@ -171,7 +171,8 @@ export function OverlayApp() {
           fetchDownloads(),
         ]);
         setConfig(cfg);
-        setLang(cfg.language === 'en' ? 'en' : 'zh');
+        const cfgLang = cfg.language === 'en' ? 'en' : cfg.language === 'meow' ? 'meow' : 'zh';
+        setLang(cfgLang);
         setVariant(cfg.defaultVariant);
         const fs = clampFontScale(cfg.fontScale, DEFAULT_FONT_SCALE);
         document.documentElement.style.setProperty('--ui-font-scale', String(fs));

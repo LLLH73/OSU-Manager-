@@ -1,4 +1,4 @@
-import { tx } from '../i18n';
+import { maybeMeow, tx } from '../i18n';
 import {
   ManiaNote,
   ManiaSkinAsset,
@@ -1155,14 +1155,14 @@ export function renderManiaPlayfield(
   ctx.shadowBlur = 8;
   const comboY = isUpsideDown ? height * 0.68 : height * 0.3;
   if (hitCountSoFar > 0) {
-    ctx.fillText(String(hitCountSoFar), stageCenterX, comboY);
+    ctx.fillText(maybeMeow(String(hitCountSoFar)), stageCenterX, comboY);
   }
   ctx.restore();
 
   ctx.save();
   ctx.font = '600 11px "JetBrains Mono", monospace';
   ctx.fillStyle = 'rgba(255,255,255,0.72)';
-  ctx.fillText(`${liveBpm} BPM · ${liveNps} NPS · ${scrollSpeed} ${tx('速', 'spd')}`, 14, 24);
+  ctx.fillText(maybeMeow(`${liveBpm} BPM · ${liveNps} NPS · ${scrollSpeed} ${tx('速', 'spd')}`), 14, 24);
   ctx.restore();
 }
 
@@ -1218,7 +1218,7 @@ export function renderManiaMinimap(
     const mm = Math.floor(s / 60);
     const ss = Math.floor(s % 60);
     ctx.fillStyle = 'rgba(160, 168, 194, 0.72)';
-    ctx.fillText(`${mm}:${String(ss).padStart(2, '0')}`, 4, Math.min(height - 7, Math.max(7, y)));
+    ctx.fillText(maybeMeow(`${mm}:${String(ss).padStart(2, '0')}`), 4, Math.min(height - 7, Math.max(7, y)));
   }
 
   const scrollTimeMs = getScrollTimeMs(scrollSpeed, hitPosition);

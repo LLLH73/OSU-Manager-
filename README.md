@@ -185,9 +185,9 @@
    - 全局热键 `Alt+Shift+O`（可在设置修改）在无边框游戏中随时呼出亚克力毛玻璃浮窗搜图装图。
    - 内置 4 套暗色 + 4 套纸感浅色主题（默认「瓷器白」）、`85%–125%` 界面字号缩放（默认 `120%`）、离线 `@fontsource` Lazer 字体、Filter 右侧存档栏，以及**首次启动 6 步交互式配置与引导向导**（支持自动扫描不同电脑盘符下的 `osu!stable` / `osu!lazer` 路径与 `storage.ini`，探测 Clash/v2rayN/Sing-box 等本机在线代理端口、设置 IPv6 与下载偏好、实时预览主题字号并保存至配置，之后可在「设置 → 关于与帮助」随时重看）。
 
-9. **全量简体中文 / English 双语切换与动态代理测速**
-   - 覆盖搜图选歌、详情/PP 计算器、Mania 预览器、3D Book 档案库、OSU! 音乐台、游戏内浮窗、Electron 系统托盘菜单与后端错误/镜像描述的全量中英双语体验。
-   - 可在「设置 → 分区 3」或新手引导右上角切换 `简体中文` / `English`（切换立即预览，点保存持久化至 `config.json`，取消/Esc 自动回滚）；右上角测速状态与提示文案严格跟随用户实际配置的 `proxyPort`（不再固定写死 `6174`）与直连/代理模式动态显示。
+9. **全量简体中文 / English / 喵~ (=^･ω･^=) 三模式切换、动态代理测速与 GitHub 一键更新**
+   - 覆盖搜图选歌、详情/PP 计算器、Mania 预览器、3D Book 档案库、OSU! 音乐台、游戏内浮窗、Electron 系统托盘菜单与后端错误/镜像描述的全量中英双语体验，并额外内置彩蛋语言 **`喵~ (=^･ω･^=)`**（全界面文本、3D 书脊、Canvas 与托盘同步替换为喵喵叫与猫猫颜文字，支持即时预览与无损还原）。
+   - 可在「设置 → 分区 3」切换 `简体中文` / `English` / `喵~ (=^･ω･^=)`（或在引导右上角切换中文/英文；点保存持久化至 `config.json`，取消/Esc 自动回滚）；在「设置 → 5. 关于与帮助」可直接点击 **检查更新** 从 GitHub Releases 检查版本、预览更新日志并直下或代理下载新版安装包；右上角测速状态严格跟随用户实际配置的 `proxyPort` 与直连/代理模式动态显示。
 
 10. **随机抽卡工作室（`v1.16.1` — 纯 2D PROUN 平面构成舞台 · 炉石拖拽开包 · 原画高清封面 · 极简八要素猜星台）**
    - 在浏览模式 `Lazer` 按钮右侧提供「随机抽卡」入口，打开后**自动收起主左侧栏与存档栏**；模式切换栏下移至纤细的**底部导航 Dock**，**默认直接进入 `01 约会试听`**（顺序为 `01 约会试听 · 02 卡包典藏 · 03 星数推演`）。
@@ -203,9 +203,9 @@
 
 前往 👉 **[GitHub Releases 最新版本](https://github.com/LLLH73/OSU-Manager-/releases/latest)**（或 [查看全部历史版本](https://github.com/LLLH73/OSU-Manager-/releases)），按需选择以下任一 Windows 发行包：
 
-- **安装版 Setup（`osu-manager-1.16.2-setup.exe`）**：标准 Windows 安装向导，支持自定义安装路径，并自动创建桌面与开始菜单快捷方式；
-- **单文件便携版（`osu-manager-1.16.2-portable.exe`）**：单文件免安装可执行程序，下载后双击即可运行；
-- **绿色免安装压缩包（`osu-manager-1.16.2-win-x64.zip`）**：解压后直接运行其中的 `osu-manager.exe`，无自解压开销、启动最快。
+- **安装版 Setup（`osu-manager-1.17.0-setup.exe`）**：标准 Windows 安装向导，支持自定义安装路径，并自动创建桌面与开始菜单快捷方式；
+- **单文件便携版（`osu-manager-1.17.0-portable.exe`）**：单文件免安装可执行程序，下载后双击即可运行；
+- **绿色免安装压缩包（`osu-manager-1.17.0-win-x64.zip`）**：解压后直接运行其中的 `osu-manager.exe`，无自解压开销、启动最快。
 
 > **本地源码目录与首次引导提示**：如果你已拉取并构建本地仓库，也可以直接运行 `release\win-unpacked\osu-manager.exe` 或双击根目录 [start-desktop.bat](start-desktop.bat) / [start.bat](start.bat)。首次启动会自动弹出 **6 步新手配置向导**，自动探测本机 `osu!stable` / `osu!lazer` 安装路径与在线代理端口（如 `6174` / `7890` / `7897` / `10808` 等，也可随时选择纯直连或手动浏览修改）；全部配置均可随时在左下角「设置」中微调，并在「关于与帮助」查看版本号或重新观看新手引导。
 
@@ -268,9 +268,9 @@ No osu! login or session cookie is required. It brings together multi-mirror bea
 - **Acrylic In-Game Overlay, 8 Themes & Cross-PC Setup Onboarding**
   - Global shortcut `Alt+Shift+O` toggles a compact acrylic overlay above borderless osu! windows.
   - Includes 4 dark + 4 light themes (default `light`), UI font scaling (`85%–125%`, default `120%`), Filter Archives right rail, and an interactive **6-step first-run setup & onboarding wizard** that auto-detects `osu!stable` / `osu!lazer` directories (including `storage.ini`) and open local proxy ports (`6174`, Clash `7890/7897`, v2rayN `10808/10809`, Sing-box `2080`, etc.), configures IPv6/download/theme preferences, and can be replayed anytime from **Settings → About & Help**.
-- **Full ZH / EN Bilingual Switcher & Dynamic Proxy Diagnostics**
-  - Complete Simplified Chinese & English localization across Browse, Beatmap Detail & PP Calculator, Mania Previewer, 3D Book Archive, OSU! AUDIO Music Station, Acrylic Overlay, Electron Tray/Hotkeys, and backend mirror/status responses.
-  - Switch live via **Settings → Section 3 (`简体中文 | English`)** or the onboarding header pill (persisted in `config.json`, safely rolls back on Cancel/Esc). Top-bar latency checks and toast notifications dynamically reflect your configured `proxyPort` or `Direct` mode.
+- **Full ZH / EN / Meow (`喵~ (=^･ω･^=)`) Switcher, Dynamic Proxy Diagnostics & GitHub In-App Updater**
+  - Complete Simplified Chinese & English localization across Browse, Beatmap Detail & PP Calculator, Mania Previewer, 3D Book Archive, OSU! AUDIO Music Station, Acrylic Overlay, Electron Tray/Hotkeys, and backend mirror/status responses, plus a playful **`喵~ (=^･ω･^=)`** easter-egg language option that translates UI text, 3D book spines, canvas labels, and tray menus into cat sounds and kaomoji.
+  - Switch live via **Settings → Section 3 (`简体中文 | English | 喵~ (=^･ω･^=)`)** or the onboarding header pill (persisted in `config.json`, safely rolls back on Cancel/Esc). Check for new GitHub Releases (`LLLH73/OSU-Manager-`), read release notes, and download/launch Windows packages directly inside **Settings → About & Help**. Top-bar latency checks and toast notifications dynamically reflect your configured `proxyPort` or `Direct` mode.
 - **Random Card Draw Studio (`v1.16.1` — Pure 2D PROUN Graphic Stage, Hearthstone Drag-to-Altar, HD Covers & Minimalist 8-Element Guess Console)**
   - Accessible beside the `Lazer` view button in Browse mode; **automatically collapses both sidebars** on launch and exclusively draws non-local beatmapsets through clean numbered card pools (`01 All-Pool Mix` – `07 Custom Filter Pool`) and tier labels (`Standard` – `Apex 8★+`).
   - **Zero-WebGL 2D Flat PROUN × osu!mania Stage**: Replaces Three.js 3D meshes with a crisp flat vector editorial backdrop plus far-margin 2D `osu!mania` 4K scrolling rhythm lanes (adapting per tab and `B` blueprint mode) for sharper lines and minimal GPU overhead.
@@ -284,9 +284,9 @@ No osu! login or session cookie is required. It brings together multi-mirror bea
 
 Visit 👉 **[GitHub Releases (Latest)](https://github.com/LLLH73/OSU-Manager-/releases/latest)** (or [browse all releases](https://github.com/LLLH73/OSU-Manager-/releases)) and pick the Windows package you prefer:
 
-- **Installer Setup (`osu-manager-1.16.2-setup.exe`)**: Standard NSIS Windows installer with custom directory selection and Desktop / Start Menu shortcuts.
-- **Single-File Portable (`osu-manager-1.16.2-portable.exe`)**: Self-contained single executable with zero installation required.
-- **Portable ZIP Archive (`osu-manager-1.16.2-win-x64.zip`)**: Extract anywhere and launch `osu-manager.exe` with zero self-extraction overhead.
+- **Installer Setup (`osu-manager-1.17.0-setup.exe`)**: Standard NSIS Windows installer with custom directory selection and Desktop / Start Menu shortcuts.
+- **Single-File Portable (`osu-manager-1.17.0-portable.exe`)**: Self-contained single executable with zero installation required.
+- **Portable ZIP Archive (`osu-manager-1.17.0-win-x64.zip`)**: Extract anywhere and launch `osu-manager.exe` with zero self-extraction overhead.
 
 > If you are running from a local build, launch `release\win-unpacked\osu-manager.exe`, `start-desktop.bat`, or `start.bat`.
 

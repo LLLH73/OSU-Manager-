@@ -55,7 +55,7 @@ function normalizeIpFamily(val: unknown): IpFamilyMode {
 }
 
 function normalizeLanguage(val: unknown): UiLanguage {
-  return val === 'en' ? 'en' : 'zh';
+  return val === 'en' ? 'en' : val === 'meow' ? 'meow' : 'zh';
 }
 
 function normalizeAccentColor(val: unknown): string {

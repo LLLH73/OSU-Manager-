@@ -82,6 +82,15 @@ import {
 } from './gachaCollections.js';
 import { drawRandomBeatmapsets, getBeatmapsetDetail, searchBeatmaps } from './search.js';
 import { listSkins, resolveManiaSkin, serveSkinAsset } from './skins.js';
+import {
+  cancelUpdateDownload,
+  checkForUpdates,
+  getUpdateSnapshot,
+  openDownloadedUpdate,
+  startUpdateDownload,
+  stopUpdateDownloadOnShutdown,
+  updaterEvents,
+} from './updater.js';
 import { AppConfig, GachaDrawRequest, InstalledFilter, NormalizedBeatmapset, SearchFilters, SearchMode, SearchSource, SearchStatus } from './types.js';
 
 const app = express();
@@ -161,6 +170,58 @@ app.get('/api/logs', (req: Request, res: Response) => {
     count: lines.length,
     lines,
   });
+});
+
+// App Updates (GitHub Releases)
+app.get('/api/update/status', (_req: Request, res: Response) => {
+  res.json(getUpdateSnapshot());
+});
+
+app.post('/api/update/check', async (_req: Request, res: Response) => {
+  try {
+    await checkForUpdates();
+    res.json(getUpdateSnapshot());
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : st('检查更新失败', 'Update check failed'),
+      snapshot: getUpdateSnapshot(),
+    });
+  }
+});
+
+app.post('/api/update/download', async (req: Request, res: Response) => {
+  const body = (req.body || {}) as { assetName?: string };
+  try {
+    const snapshot = await startUpdateDownload(
+      typeof body.assetName === 'string' && body.assetName.trim() ? body.assetName.trim() : undefined,
+    );
+    res.json(snapshot);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : st('启动更新下载失败', 'Failed to start update download'),
+      snapshot: getUpdateSnapshot(),
+    });
+  }
+});
+
+app.post('/api/update/cancel', (_req: Request, res: Response) => {
+  res.json(cancelUpdateDownload());
+});
+
+app.post('/api/update/open', (req: Request, res: Response) => {
+  const body = (req.body || {}) as { action?: string };
+  const action = body.action === 'launch' ? 'launch' : body.action === 'reveal' ? 'reveal' : null;
+  if (!action) {
+    res.status(400).json({ error: st('无效的打开操作', 'Invalid action') });
+    return;
+  }
+  try {
+    res.json(openDownloadedUpdate(action));
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : st('打开更新文件失败', 'Failed to open update file'),
+    });
+  }
 });
 
 // Config
@@ -1043,16 +1104,19 @@ app.get('/api/events', async (req: Request, res: Response) => {
   sendEvent('network', await getNetworkStatus(false));
   sendEvent('library', initialLib);
   sendEvent('fast-batch', getFastBatchSnapshot());
+  sendEvent('app-update', getUpdateSnapshot());
 
   const onDownloads = (data: unknown) => sendEvent('downloads', data);
   const onNetwork = (data: unknown) => sendEvent('network', data);
   const onLibrary = (data: unknown) => sendEvent('library', data);
   const onFastBatch = (data: unknown) => sendEvent('fast-batch', data);
+  const onAppUpdate = (data: unknown) => sendEvent('app-update', data);
 
   downloadEvents.on('update', onDownloads);
   networkEvents.on('update', onNetwork);
   libraryEvents.on('update', onLibrary);
   fastBatchEvents.on('update', onFastBatch);
+  updaterEvents.on('update', onAppUpdate);
 
   const heartbeat = setInterval(() => {
     res.write(': heartbeat\n\n');
@@ -1064,6 +1128,7 @@ app.get('/api/events', async (req: Request, res: Response) => {
     networkEvents.off('update', onNetwork);
     libraryEvents.off('update', onLibrary);
     fastBatchEvents.off('update', onFastBatch);
+    updaterEvents.off('update', onAppUpdate);
     sseClientCount = Math.max(0, sseClientCount - 1);
     stopProcessWatcherIfIdle();
   });
@@ -1114,6 +1179,7 @@ export async function startServer(
     new Promise<void>((resolve) => {
       logInfo('server', 'Server shutting down', { port });
       stopFastBatchOnShutdown();
+      stopUpdateDownloadOnShutdown();
       if (processWatchTimer) {
         clearInterval(processWatchTimer);
         processWatchTimer = null;

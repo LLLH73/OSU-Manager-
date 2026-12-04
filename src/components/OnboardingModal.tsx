@@ -417,8 +417,9 @@ export function OnboardingModal({
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
+              data-no-meow="true"
               onClick={() => {
-                const nextLang: UiLanguage = activeLang === 'en' ? 'zh' : 'en';
+                const nextLang: UiLanguage = activeLang === 'zh' ? 'en' : 'zh';
                 setLang(nextLang);
                 setDraft((prev) => ({ ...prev, language: nextLang }));
               }}
@@ -426,7 +427,9 @@ export function OnboardingModal({
               className="btn btn-sm h-8 rounded-full px-2.5 font-mono text-[0.75rem] font-bold"
             >
               <Globe className="h-3.5 w-3.5 text-osu-soft" />
-              <span>{activeLang === 'en' ? 'EN / 中文' : '中文 / EN'}</span>
+              <span>
+                {activeLang === 'meow' ? '喵~ / 中文' : activeLang === 'en' ? 'EN / 中文' : '中文 / EN'}
+              </span>
             </button>
             <button
               type="button"

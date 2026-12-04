@@ -710,30 +710,17 @@ export class BookArchiveScene {
     }
   }
 
-  async setDarkModeAsync(
-    isDark: boolean,
-    onProgress?: (p: number) => void,
-  ): Promise<void> {
-    if (this.disposed) return;
-    this.isDark = isDark;
-    this.applyEnvironmentPalette(isDark);
+  private getPrioritizedActiveKeys(): string[] {
+    return Array.from(this.slotPool.values())
+      .sort((a, b) => {
+        const da = Math.hypot(a.physRow - this.focusCell.row, (a.physLane - this.focusCell.lane) * 2);
+        const db = Math.hypot(b.physRow - this.focusCell.row, (b.physLane - this.focusCell.lane) * 2);
+        return da - db;
+      })
+      .map((s) => s.bookKey);
+  }
 
-    const activeSlots = Array.from(this.slotPool.values()).sort((a, b) => {
-      const da = Math.hypot(a.physRow - this.focusCell.row, (a.physLane - this.focusCell.lane) * 2);
-      const db = Math.hypot(b.physRow - this.focusCell.row, (b.physLane - this.focusCell.lane) * 2);
-      return da - db;
-    });
-
-    for (const slot of activeSlots) {
-      slot.materials[3].color.set(isDark ? '#283237' : '#dfd8ce');
-    }
-    for (const slot of this.freeSlotPool) {
-      slot.materials[3].color.set(isDark ? '#283237' : '#dfd8ce');
-    }
-
-    const prioritizedKeys = activeSlots.map((s) => s.bookKey);
-    await this.textures?.setDarkModeAsync(isDark, prioritizedKeys, onProgress);
-
+  private repaintHeroIfOpen(): void {
     if (this.heroPhase !== 'idle' && this.heroIndex >= 0 && this.books[this.heroIndex]) {
       this.textures?.paintHeroSharpCover(
         this.heroRig.sharpCanvas,
@@ -742,6 +729,31 @@ export class BookArchiveScene {
         this.heroIndex,
       );
     }
+  }
+
+  async setDarkModeAsync(
+    isDark: boolean,
+    onProgress?: (p: number) => void,
+  ): Promise<void> {
+    if (this.disposed) return;
+    this.isDark = isDark;
+    this.applyEnvironmentPalette(isDark);
+
+    for (const slot of this.slotPool.values()) {
+      slot.materials[3].color.set(isDark ? '#283237' : '#dfd8ce');
+    }
+    for (const slot of this.freeSlotPool) {
+      slot.materials[3].color.set(isDark ? '#283237' : '#dfd8ce');
+    }
+
+    await this.textures?.setDarkModeAsync(isDark, this.getPrioritizedActiveKeys(), onProgress);
+    this.repaintHeroIfOpen();
+  }
+
+  async setMeowModeAsync(isMeow: boolean): Promise<void> {
+    if (this.disposed) return;
+    await this.textures?.setMeowModeAsync(isMeow, this.getPrioritizedActiveKeys());
+    this.repaintHeroIfOpen();
   }
 
   setReducedMotion(reduced: boolean): void {

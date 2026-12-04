@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getCurrentLang, maybeMeow } from '../../i18n';
 import { BookSummary } from '../../types';
 
 export interface BookFaceTextures {
@@ -12,6 +13,7 @@ interface CachedBookEntry {
   book: BookSummary;
   indexNumber: number;
   isDark: boolean;
+  isMeow: boolean;
   topCanvas: HTMLCanvasElement;
   sideCanvas: HTMLCanvasElement;
   frontCanvas: HTMLCanvasElement;
@@ -89,6 +91,7 @@ export class BookTextureManager {
   private blurCanvasB = document.createElement('canvas');
 
   private isDark: boolean;
+  private isMeow: boolean;
   private tick = 0;
   private disposed = false;
   private heroReqId = 0;
@@ -100,9 +103,14 @@ export class BookTextureManager {
 
   constructor(isDark: boolean) {
     this.isDark = isDark;
+    this.isMeow = getCurrentLang() === 'meow';
     this.pageEdgeTexture = this.createPageEdgeTexture(isDark);
     this.backShellTexture = this.createBackShellTexture(isDark);
     this.heroInnerPageTexture = this.createHeroInnerPageTexture(isDark);
+  }
+
+  private m(text: string, entryMeow = this.isMeow): string {
+    return maybeMeow(text, entryMeow ? 'meow' : 'zh');
   }
 
   private createPageEdgeTexture(isDark: boolean): THREE.CanvasTexture {
@@ -194,7 +202,7 @@ export class BookTextureManager {
 
     ctx.fillStyle = isDark ? 'rgba(166,176,177,0.45)' : 'rgba(110,104,94,0.5)';
     ctx.font = '600 12px "JetBrains Mono", monospace';
-    ctx.fillText('ARCHIVE FOLIO // SYNTHESIZE INFORMATION', 42, 54);
+    ctx.fillText(this.m('ARCHIVE FOLIO // SYNTHESIZE INFORMATION'), 42, 54);
   }
 
   /**
@@ -282,6 +290,7 @@ export class BookTextureManager {
       if (
         entry &&
         entry.isDark === this.isDark &&
+        entry.isMeow === this.isMeow &&
         (entry.imageState === 'loaded' || entry.imageState === 'error') &&
         !this.dirtyPaintSet.has(k)
       ) {
@@ -306,6 +315,7 @@ export class BookTextureManager {
       const entry = this.cache.get(key);
       if (entry) {
         entry.isDark = isDark;
+        entry.isMeow = this.isMeow;
         this.redrawEntry(entry);
         this.dirtyPaintSet.delete(key);
       }
@@ -314,17 +324,17 @@ export class BookTextureManager {
 
   /**
    * Rebuilds visible cached book textures smoothly across animation frames so
-   * theme switching never blocks the UI thread, while leaving off-screen entries
-   * to repaint lazily via dirtyPaintQueue on scroll.
+   * theme or Meow-mode switching never blocks the UI thread, while leaving
+   * off-screen entries to repaint lazily via dirtyPaintQueue on scroll.
    */
-  async setDarkModeAsync(
-    isDark: boolean,
+  private async repaintModeAsync(
     prioritizedKeys: string[],
     onProgress?: (p: number) => void,
   ): Promise<void> {
     if (this.disposed) return;
     const jobId = ++this.themeJobId;
-    this.isDark = isDark;
+    const isDark = this.isDark;
+    const isMeow = this.isMeow;
 
     this.paintPageEdge(this.pageEdgeTexture.image as HTMLCanvasElement, isDark);
     this.pageEdgeTexture.needsUpdate = true;
@@ -364,6 +374,7 @@ export class BookTextureManager {
         for (let i = done; i < end; i++) {
           const entry = targets[i];
           entry.isDark = isDark;
+          entry.isMeow = isMeow;
           this.redrawEntry(entry);
         }
         done = end;
@@ -376,6 +387,25 @@ export class BookTextureManager {
       };
       requestAnimationFrame(stepBatch);
     });
+  }
+
+  async setDarkModeAsync(
+    isDark: boolean,
+    prioritizedKeys: string[],
+    onProgress?: (p: number) => void,
+  ): Promise<void> {
+    this.isDark = isDark;
+    await this.repaintModeAsync(prioritizedKeys, onProgress);
+  }
+
+  async setMeowModeAsync(
+    isMeow: boolean,
+    prioritizedKeys: string[],
+    onProgress?: (p: number) => void,
+  ): Promise<void> {
+    if (this.isMeow === isMeow && !this.disposed) return;
+    this.isMeow = isMeow;
+    await this.repaintModeAsync(prioritizedKeys, onProgress);
   }
 
   getBookTextures(book: BookSummary, indexNumber: number, prioritizeLoad = false): BookFaceTextures {
@@ -413,6 +443,7 @@ export class BookTextureManager {
         book,
         indexNumber,
         isDark: this.isDark,
+        isMeow: this.isMeow,
         topCanvas,
         sideCanvas,
         frontCanvas,
@@ -430,10 +461,12 @@ export class BookTextureManager {
       entry.lastUsed = this.tick;
       const metaChanged =
         entry.isDark !== this.isDark ||
+        entry.isMeow !== this.isMeow ||
         entry.indexNumber !== indexNumber ||
         entry.book !== book;
       if (metaChanged) {
         entry.isDark = this.isDark;
+        entry.isMeow = this.isMeow;
         entry.indexNumber = indexNumber;
         entry.book = book;
         this.drawTopSpine(entry);
@@ -634,16 +667,17 @@ export class BookTextureManager {
     ctx.fillStyle = muted;
     ctx.font = '800 15px "JetBrains Mono", monospace';
     ctx.textBaseline = 'middle';
-    const noText = formatBookNo(entry.indexNumber);
+    const noText = this.m(formatBookNo(entry.indexNumber), entry.isMeow);
     ctx.fillText(noText, 28, h * 0.5 + 0.5);
 
     const noWidth = ctx.measureText(noText).width;
-    const rightBadge =
+    const rawRightBadge =
       book.bestPp !== null
         ? `${Math.round(book.bestPp)}PP`
         : book.maxStars > 0
           ? `★${book.maxStars.toFixed(1)}`
           : `${book.difficultyCount}D`;
+    const rightBadge = this.m(rawRightBadge, entry.isMeow);
 
     ctx.font = '800 15px "JetBrains Mono", monospace';
     const rightWidth = ctx.measureText(rightBadge).width;
@@ -658,7 +692,7 @@ export class BookTextureManager {
     const titleMaxW = Math.max(80, w - titleX - rightWidth - 34);
     ctx.fillStyle = ink;
     ctx.font = '800 21px "Outfit", "Noto Sans SC", system-ui, sans-serif';
-    const titleStr = truncateToFit(ctx, book.titleUnicode || book.title, titleMaxW);
+    const titleStr = truncateToFit(ctx, this.m(book.titleUnicode || book.title, entry.isMeow), titleMaxW);
     ctx.fillText(titleStr, titleX, h * 0.5 + 1);
   }
 
@@ -704,7 +738,7 @@ export class BookTextureManager {
     ctx.textBaseline = 'middle';
 
     ctx.font = '800 22px "JetBrains Mono", monospace';
-    const noStr = formatBookNo(entry.indexNumber);
+    const noStr = this.m(formatBookNo(entry.indexNumber), entry.isMeow);
     ctx.lineJoin = 'round';
     ctx.lineWidth = 3;
     ctx.strokeStyle = halo;
@@ -719,7 +753,11 @@ export class BookTextureManager {
     ctx.font = '800 30px "Outfit", "Noto Sans SC", system-ui, sans-serif';
     const titleX = noW + 22;
     const maxTitle = h - 108 - titleX;
-    const titleFit = truncateToFit(ctx, book.titleUnicode || book.title, Math.max(70, maxTitle));
+    const titleFit = truncateToFit(
+      ctx,
+      this.m(book.titleUnicode || book.title, entry.isMeow),
+      Math.max(70, maxTitle),
+    );
     ctx.lineWidth = 4;
     ctx.strokeStyle = halo;
     ctx.strokeText(titleFit, titleX, 0);
@@ -729,15 +767,16 @@ export class BookTextureManager {
 
     // Bottom grade or client indicator
     if (book.bestGrade) {
+      const gradeStr = this.m(book.bestGrade, entry.isMeow);
       ctx.font = '800 22px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = halo;
-      ctx.strokeText(book.bestGrade, w * 0.5, h - 28);
+      ctx.strokeText(gradeStr, w * 0.5, h - 28);
       ctx.fillStyle = dark ? AMBER_ACCENT : '#171914';
-      ctx.fillText(book.bestGrade, w * 0.5, h - 28);
+      ctx.fillText(gradeStr, w * 0.5, h - 28);
       ctx.textAlign = 'left';
     } else {
       ctx.fillStyle = book.inLazer ? '#a855f7' : '#0284c7';
@@ -784,9 +823,9 @@ export class BookTextureManager {
     ctx.fillStyle = dark ? '#e0e3dc' : '#151713';
     ctx.font = '700 9px "JetBrains Mono", monospace';
     ctx.textBaseline = 'top';
-    ctx.fillText('LOCAL ARCHIVE // OSU!', 23, 22);
+    ctx.fillText(this.m('LOCAL ARCHIVE // OSU!', entry.isMeow), 23, 22);
     ctx.font = '800 15px "JetBrains Mono", monospace';
-    ctx.fillText(formatBookNo(entry.indexNumber), 23, 35);
+    ctx.fillText(this.m(formatBookNo(entry.indexNumber), entry.isMeow), 23, 35);
 
     // Top-right amber tab
     ctx.fillStyle = dark ? AMBER_ACCENT : AMBER_LIGHT;
@@ -833,21 +872,21 @@ export class BookTextureManager {
       ctx.fillStyle = '#151713';
       ctx.font = '700 13px "JetBrains Mono", monospace';
       ctx.textBaseline = 'top';
-      ctx.fillText('ARCHIVE SPECIMEN // BOOK', 38, 36);
+      ctx.fillText(this.m('ARCHIVE SPECIMEN // BOOK'), 38, 36);
       ctx.font = '800 24px "JetBrains Mono", monospace';
-      ctx.fillText(formatBookNo(indexNumber), 38, 55);
+      ctx.fillText(this.m(formatBookNo(indexNumber)), 38, 55);
 
       ctx.fillStyle = '#f5f2ed';
       ctx.font = '700 26px "Outfit", "Noto Sans SC", system-ui, sans-serif';
       ctx.fillText(
-        truncateToFit(ctx, book.titleUnicode || book.title, w - 60),
+        truncateToFit(ctx, this.m(book.titleUnicode || book.title), w - 60),
         30,
         h - 68,
       );
       ctx.fillStyle = 'rgba(235,230,222,0.84)';
       ctx.font = '500 17px "Outfit", "Noto Sans SC", system-ui, sans-serif';
       ctx.fillText(
-        truncateToFit(ctx, `${book.artistUnicode || book.artist}  ·  ${book.creator}`, w - 60),
+        truncateToFit(ctx, this.m(`${book.artistUnicode || book.artist}  ·  ${book.creator}`), w - 60),
         30,
         h - 36,
       );

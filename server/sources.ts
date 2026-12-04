@@ -1,3 +1,4 @@
+import { meowifyServer } from './i18n.js';
 import { DownloadVariant, MirrorDefinition, MirrorId, UiLanguage } from './types.js';
 
 export const MIRROR_DEFINITIONS: MirrorDefinition[] = [
@@ -140,6 +141,13 @@ export function getLocalizedMirrorInfo(
       name: mirror.nameEn,
       shortName: mirror.shortNameEn,
       description: mirror.descriptionEn,
+    };
+  }
+  if (lang === 'meow') {
+    return {
+      name: meowifyServer(mirror.name),
+      shortName: meowifyServer(mirror.shortName),
+      description: meowifyServer(mirror.description),
     };
   }
   return {

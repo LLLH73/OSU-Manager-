@@ -4,6 +4,41 @@
 
 ---
 
+## Session 29 — 设置内 GitHub 检查更新与流式下载器 +「喵~ (=^･ω･^=)」彩蛋语言 (`v1.17.0`)
+
+- **日期**：2026-12-03
+- **对话 ID**：`af2b764e-39fb-4ed1-bd80-af6cb30367de`
+- **提交状态**：待提交（工作区已验证构建与打包）
+
+### 需求与设计实现
+1. **设置内 GitHub 检查更新与流式下载器**：
+   - 新建 `server/updater.ts` 并在 `server/index.ts` 注册 `GET /api/update/status`、`POST /api/update/check`、`POST /api/update/download`、`POST /api/update/cancel`、`POST /api/update/open` 与 SSE `app-update` 实时推送；
+   - `checkForUpdates()` 复用 `fetchSmart`（自动适配本机代理/直连）请求 `https://api.github.com/repos/LLLH73/OSU-Manager-/releases/latest`（含 `404` 列表回退与 `403/429` 重定向标签解析回退），通过 `compareSemver()` 比较版本、解析 Release Notes 与分类 Windows 资产（`setup` / `portable` / `zip` / `other`），校验 GitHub 域名白名单后流式写入 `Downloads/*.part` 并在完成时原子重命名（取消/中止时确保 `WriteStream` 绑定常驻 `error` 监听并在 `close` 后删除 `.part`，防止 Windows 文件锁与 `ERR_STREAM_DESTROYED` 竞态）；
+   - 前端 `SettingsModal.tsx` Section 5 新增「检查更新」按钮与完整状态卡片：最新版本提示、新版本更新日志、多包体卡片选择、GitHub 实测下载进度/网速/路由标签、取消/重试及「运行安装程序 / 打开文件 / 打开所在文件夹」操作。
+2. **「喵~ (=^･ω･^=)」彩蛋语言模式 (`language: 'meow'`)**：
+   - 扩展 `UiLanguage = 'zh' | 'en' | 'meow'` 贯穿前端 (`src/i18n.tsx`、`src/utils/meowify.ts`)、后端 (`server/config.ts`、`server/i18n.ts`、`server/sources.ts`) 与 Electron 托盘菜单/热键错误 (`electron/main.ts`)；
+   - `meowify()` 基于 FNV-1a + xorshift32 生成确定性且视觉等宽的喵星语（涵盖 `喵`、`meow`、`哈`、`ha`、`哈基米`、`！`、`~` 及 `(=^･ω･^=)`、`(ฅ'ω'ฅ)`、`(ΦωΦ)` 等颜文字），保证同一文本幂等且不撑破紧凑胶囊按钮；
+   - `I18nProvider` 在 `'meow'` 态挂载 `startMeowDomObserver()`（跳过 `data-no-meow="true"` 语言切换栏与输入框值，退出或按取消/Esc 时仅在 DOM 未被 React 覆写的前提下精确无损还原）；同步覆盖 `BookTextureManager` 3D 书脊贴图、`MusicVisualizerCanvas` 与 `maniaEngine` Canvas HUD。
+
+### 关键变更文件
+- **版本号与共享类型**：`package.json` (`1.17.0`)、`src/constants.ts`、`server/types.ts`、`src/types.ts`、`src/electron.d.ts`
+- **后端与桌面端**：`server/updater.ts`（新增）、`server/index.ts`、`server/config.ts`、`server/i18n.ts`、`server/sources.ts`、`electron/main.ts`
+- **前端 Meow 引擎与设置 UI**：`src/utils/meowify.ts`（新增）、`src/i18n.tsx`、`src/api.ts`、`src/App.tsx`、`src/components/SettingsModal.tsx`、`src/components/OnboardingModal.tsx`、`src/components/OverlayApp.tsx`、`src/components/book/{BookTextureManager.ts,BookArchiveScene.ts,BookArchiveMode.tsx}`、`src/components/music/MusicVisualizerCanvas.tsx`、`src/utils/maniaEngine.ts`
+- **文档**：`CHANGELOG.md`、`README.md`、`AGENT.md`、`docs/DEVLOG.md`
+
+### 验证结果
+- **静态检查与完整构建**：`npm run typecheck` 与 `npm run build` 均以退出码 `0` 通过（涵盖 Web / Server / Electron）。
+- **模块与实时 GitHub / 喵言验证**：
+  - `verify-features.mjs` 实测 `compareSemver`、`classifyReleaseAsset`、`isAllowedGitHubDownloadUrl`，并实时访问 GitHub API 查得 `LLLH73/OSU-Manager-` 最新 `v1.16.2`（3 个安装包，route=`proxy`），`1.17.0` 返回 `hasUpdate=false`、模拟 `1.0.0` 返回 `hasUpdate=true`；
+  - `verify-download-stream.mjs` 实测从 GitHub 下载 `osu-manager-1.16.2-setup.exe`（经 `proxy` 接收 `49,152` 字节）后立即 `cancelUpdateDownload()`，无未捕获流错误且 `.part` 清理干净（`partExists: false`）；
+  - `verify-meow.ts` 验证 20 组词条的确定性、幂等性、空白/纯分隔符保留与喵言词表/颜文字覆盖。
+- **浏览器实机验收 (`:3728`, `1440×900`)**：
+  - 设置第 5 区实点「检查更新」返回 `200 OK` 并展示 `当前已是最新版本 (v1.17.0)` 与 `GitHub 最新正式版 v1.16.2`；
+  - 设置第 3 区切换 `喵~ (=^･ω･^=)` 实时覆盖全窗、浏览列表/Lazer 轮盘、Book 与音乐台，语言按钮保留清晰可读且所有输入值不变、无横向溢出；取消回滚与保存后切回 `简体中文` 均 100% 还原无残留；控制台错误 `0`。随后已修复语言按钮内 `<Cat />` 图标单行内联对齐并重新通过 `typecheck` + `build`。
+- **Electron 打包与隔离冒烟**：`npm run electron:pack` 刷新 `release\win-unpacked\osu-manager.exe`（`FileVersion=1.17.0`, `ProductVersion=1.17.0`）；隔离 `:3729` 冒烟 `GET /` (`200`) 与 `GET /api/update/status` (`currentVersion=1.17.0`) 通过并关闭进程，确认 `3721`/`3728`/`3729` 无残留监听，真实 `data/config.json` 保持 `898` 字节未改。
+
+---
+
 ## Session 28 — 对齐 `ppy/osu` (`20241007`) 原谱精确倍速算星、Lazer/Stable 同情景 PP 区分与 Book 左页滚动修复 (`v1.16.2`)
 
 - **日期**：2026-11-26

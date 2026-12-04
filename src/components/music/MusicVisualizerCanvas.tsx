@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { maybeMeow, useI18n } from '../../i18n';
 import type { ThemeId } from '../../types';
 import { useMusicPlayer, type MusicRhythmIntensity, type MusicVisualizerMode } from './MusicPlayerContext';
 import { computeBeatState, extractAudioBands } from './rhythmEngine';
@@ -71,6 +72,7 @@ export function MusicVisualizerCanvas({
   customPalette,
   className = '',
 }: MusicVisualizerCanvasProps) {
+  const { lang } = useI18n();
   const { audioRef, analyserRef, audioContextRef, rhythmDataRef, currentTrack } = useMusicPlayer();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const paletteRef = useRef<VisualizerPalette>(readPalette(null, customPalette));
@@ -256,7 +258,7 @@ export function MusicVisualizerCanvas({
           for (const f of freqMarks) {
             const norm = Math.log(f / 32) / Math.log(16000 / 32);
             const mx = Math.round(padX + norm * availW);
-            ctx.fillText(f >= 1000 ? `${f / 1000}kHz` : `${f}Hz`, mx, h - 5);
+            ctx.fillText(maybeMeow(f >= 1000 ? `${f / 1000}kHz` : `${f}Hz`, lang), mx, h - 5);
           }
         }
       } else {
@@ -324,13 +326,13 @@ export function MusicVisualizerCanvas({
       // Top-left Swiss telemetry stamp inside canvas
       ctx.fillStyle = pal.muted;
       ctx.font = '600 10px "JetBrains Mono", monospace';
-      const label = mode === 'bars' ? 'FFT // SPECTRUM' : 'SCOPE // WAVEFORM';
+      const label = maybeMeow(mode === 'bars' ? 'FFT // SPECTRUM' : 'SCOPE // WAVEFORM', lang);
       ctx.fillText(label, 14, 14);
 
       ctx.fillStyle = isPlaying && sb.rms > 0.01 ? pal.signal : pal.muted;
       ctx.textAlign = 'right';
       ctx.fillText(
-        isPlaying ? `RMS ${Math.round(sb.rms * 100).toString().padStart(2, '0')}%` : 'IDLE',
+        maybeMeow(isPlaying ? `RMS ${Math.round(sb.rms * 100).toString().padStart(2, '0')}%` : 'IDLE', lang),
         w - 14,
         14,
       );
@@ -373,7 +375,7 @@ export function MusicVisualizerCanvas({
       document.removeEventListener('visibilitychange', onVisChange);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [mode, isPlaying, isDark, rhythmFollow, playbackRate, currentTrack?.bookKey, analyserRef, audioContextRef, audioRef, rhythmDataRef]);
+  }, [mode, isPlaying, isDark, lang, rhythmFollow, playbackRate, currentTrack?.bookKey, analyserRef, audioContextRef, audioRef, rhythmDataRef]);
 
   return (
     <div

@@ -34,6 +34,7 @@ import {
   fetchFilterArchives,
   fetchLibraryStatus,
   fetchNetworkStatus,
+  fetchUpdateStatus,
   importLazerPending,
   launchGameClient,
   loadBeatmapIntoGame,
@@ -87,6 +88,7 @@ import {
 import { extractPpScenarioFromFilters } from './utils/pp';
 import {
   AppConfig,
+  AppUpdateSnapshot,
   BookSummary,
   DownloadTarget,
   DownloadTask,
@@ -172,6 +174,7 @@ function AppWorkspace({
   const [network, setNetwork] = useState<NetworkStatus | null>(null);
   const [library, setLibrary] = useState<LocalLibraryStatus | null>(null);
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateSnapshot | null>(null);
 
   const [theme, setTheme] = useState<ThemeId>(readInitialTheme);
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('browse');
@@ -323,7 +326,7 @@ function AppWorkspace({
   const syncConfigLanguage = useCallback(
     (cfg: AppConfig | null | undefined) => {
       if (!cfg) return;
-      const cfgLang = cfg.language === 'en' ? 'en' : 'zh';
+      const cfgLang = cfg.language === 'en' ? 'en' : cfg.language === 'meow' ? 'meow' : 'zh';
       setLang(cfgLang);
       void window.electronAPI?.setLanguage?.(cfgLang);
     },
@@ -677,13 +680,14 @@ function AppWorkspace({
   useEffect(() => {
     void (async () => {
       try {
-        const [cfg, net, lib, dls, fb, savedArchives] = await Promise.all([
+        const [cfg, net, lib, dls, fb, savedArchives, upd] = await Promise.all([
           fetchConfig(),
           fetchNetworkStatus(false),
           fetchLibraryStatus(false),
           fetchDownloads(),
           fetchFastBatchStatus().catch(() => null),
           fetchFilterArchives().catch(() => [] as FilterArchive[]),
+          fetchUpdateStatus().catch(() => null),
         ]);
         setConfig(cfg);
         syncConfigLanguage(cfg);
@@ -698,6 +702,7 @@ function AppWorkspace({
         }
         setArchives(savedArchives);
         if (fb) setFastBatch(fb);
+        if (upd) setAppUpdate(upd);
         try {
           localStorage.setItem(
             'osu4k-font-scale',
@@ -787,6 +792,13 @@ function AppWorkspace({
     es.addEventListener('fast-batch', (ev) => {
       try {
         setFastBatch(JSON.parse(ev.data) as FastBatchSnapshot);
+      } catch {
+        // Ignore
+      }
+    });
+    es.addEventListener('app-update', (ev) => {
+      try {
+        setAppUpdate(JSON.parse(ev.data) as AppUpdateSnapshot);
       } catch {
         // Ignore
       }
@@ -2561,6 +2573,8 @@ function AppWorkspace({
         config={config}
         network={network}
         theme={theme}
+        appUpdate={appUpdate}
+        onUpdateSnapshot={setAppUpdate}
         activeExtractedColor={extractedColor}
         onChangeTheme={(t) => applyTheme(t, true)}
         onPreviewAppearance={handlePreviewAppearance}

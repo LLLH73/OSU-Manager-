@@ -4,6 +4,16 @@ All notable changes to **OSU!Manager! (`osu-4k-dual-downloader`)** will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.17.0] - 2026-12-03
+
+### Added
+- **设置内 GitHub 自动检查更新与流式下载器**（`server/updater.ts`, `server/index.ts`, `server/types.ts`, `src/types.ts`, `src/api.ts`, `src/App.tsx`, `src/components/SettingsModal.tsx`）：
+  - 在「设置 → 关于与帮助」版本卡片新增「检查更新」入口，自动连接 `LLLH73/OSU-Manager-` GitHub Releases（复用代理/直连路由并支持 404/403 限流回退），对比语义化版本、展示 Release Notes 与全部 Windows 发行包（`setup.exe`、`portable.exe`、`win-x64.zip`）体积与推荐标识；
+  - 新增后台流式下载通道（`/api/update/status`、`check`、`download`、`cancel`、`open` 及 SSE `app-update` 实时推送），校验 GitHub 安全域名白名单并写入 `.part` 临时文件后原子重命名至用户 `Downloads` 目录，支持实时进度/网速/路由显示、一键取消及下载完成后直接「运行安装程序 / 打开文件」或「打开所在文件夹」。
+- **「喵~ (=^･ω･^=)」彩蛋语言模式**（`src/utils/meowify.ts`, `src/i18n.tsx`, `server/i18n.ts`, `server/config.ts`, `server/sources.ts`, `electron/main.ts`, `src/components/SettingsModal.tsx`, `src/components/OnboardingModal.tsx`, `src/components/OverlayApp.tsx`, `src/components/book/BookTextureManager.ts`, `src/components/book/BookArchiveScene.ts`, `src/components/book/BookArchiveMode.tsx`, `src/components/music/MusicVisualizerCanvas.tsx`, `src/utils/maniaEngine.ts`）：
+  - 在「设置 → 界面语言」新增第三选项 `喵~ (=^･ω･^=)`（`language: 'meow'`），保留 `data-no-meow="true"` 语言切换按钮清晰可读与输入框值不受影响，实时预览且取消/Esc 或切回 `简体中文`/`English` 时 100% 无损还原；
+  - 通过确定性等宽 `meowify` 算法与 React 安全 `MutationObserver` 将全界面可见文本、提示属性、`document.title`、3D Book 书脊与音乐台/预览器 Canvas 标签、后端提示与 Electron 托盘菜单替换为 `喵` / `meow` / `哈` / `ha` / `哈基米` / `！` / `~` 及猫猫颜文字（`(=^･ω･^=)`、`(ฅ'ω'ฅ)`、`(ΦωΦ)` 等）。
+
 ## [1.16.2] - 2026-11-26
 
 ### Changed & Fixed

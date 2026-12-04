@@ -1,12 +1,21 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { UiLanguage } from './types';
+import { meowify, startMeowDomObserver } from './utils/meowify';
 
 export type { UiLanguage };
 
 export const UI_LANGUAGE_STORAGE_KEY = 'osu_mgr_lang';
 
-function normalizeLang(val: unknown): UiLanguage {
-  return val === 'en' ? 'en' : 'zh';
+export function normalizeLang(val: unknown): UiLanguage {
+  return val === 'en' ? 'en' : val === 'meow' ? 'meow' : 'zh';
 }
 
 function readStoredLang(): UiLanguage {
@@ -24,6 +33,7 @@ const listeners = new Set<(lang: UiLanguage) => void>();
 function applyDomLang(lang: UiLanguage): void {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    document.documentElement.dataset.lang = lang;
   }
 }
 
@@ -50,13 +60,20 @@ export function setGlobalLang(next: UiLanguage): void {
   }
 }
 
+export function maybeMeow(text: string, lang: UiLanguage = activeLang): string {
+  return lang === 'meow' ? meowify(text) : text;
+}
+
 export function tx(zh: string, en: string, lang: UiLanguage = activeLang): string {
-  return lang === 'en' ? en : zh;
+  if (lang === 'en') return en;
+  if (lang === 'meow') return meowify(zh);
+  return zh;
 }
 
 export interface I18nContextValue {
   lang: UiLanguage;
   isEn: boolean;
+  isMeow: boolean;
   setLang: (next: UiLanguage) => void;
   t: (zh: string, en: string) => string;
 }
@@ -64,6 +81,7 @@ export interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue>({
   lang: activeLang,
   isEn: activeLang === 'en',
+  isMeow: activeLang === 'meow',
   setLang: setGlobalLang,
   t: (zh, en) => tx(zh, en, activeLang),
 });
@@ -94,17 +112,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    if (lang !== 'meow') return undefined;
+    return startMeowDomObserver();
+  }, [lang]);
+
   const setLang = useCallback((next: UiLanguage) => {
     setGlobalLang(next);
   }, []);
 
   const t = useCallback(
-    (zh: string, en: string) => (lang === 'en' ? en : zh),
+    (zh: string, en: string) => tx(zh, en, lang),
     [lang],
   );
 
   return (
-    <I18nContext.Provider value={{ lang, isEn: lang === 'en', setLang, t }}>
+    <I18nContext.Provider value={{ lang, isEn: lang === 'en', isMeow: lang === 'meow', setLang, t }}>
       {children}
     </I18nContext.Provider>
   );

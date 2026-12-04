@@ -1,5 +1,6 @@
 import {
   AppConfig,
+  AppUpdateSnapshot,
   BookDetail,
   BookRhythmData,
   BooksLibraryResponse,
@@ -470,4 +471,30 @@ export function fetchExactLocalRateSr(params: {
   if (params.version) qs.set('version', params.version);
   qs.set('rate', String(params.rate));
   return apiJson<ExactRateSrResponse>(`/api/pp/exact-sr?${qs.toString()}`);
+}
+
+export function fetchUpdateStatus(): Promise<AppUpdateSnapshot> {
+  return apiJson<AppUpdateSnapshot>('/api/update/status');
+}
+
+export function checkAppUpdates(): Promise<AppUpdateSnapshot> {
+  return apiJson<AppUpdateSnapshot>('/api/update/check', { method: 'POST' });
+}
+
+export function startAppUpdateDownload(assetName?: string): Promise<AppUpdateSnapshot> {
+  return apiJson<AppUpdateSnapshot>('/api/update/download', {
+    method: 'POST',
+    body: JSON.stringify(assetName ? { assetName } : {}),
+  });
+}
+
+export function cancelAppUpdateDownload(): Promise<AppUpdateSnapshot> {
+  return apiJson<AppUpdateSnapshot>('/api/update/cancel', { method: 'POST' });
+}
+
+export function openDownloadedAppUpdate(action: 'reveal' | 'launch'): Promise<{ ok: boolean; path: string }> {
+  return apiJson<{ ok: boolean; path: string }>('/api/update/open', {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
 }

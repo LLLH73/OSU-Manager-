@@ -5,7 +5,7 @@ export type DownloadTarget = 'lazer' | 'stable' | 'both';
 export type DownloadVariant = 'novideo' | 'full' | 'mini';
 export type SearchSource = 'auto' | 'osudirect' | 'sayobot';
 export type StableInstallMode = 'extract' | 'drop_osz';
-export type UiLanguage = 'zh' | 'en';
+export type UiLanguage = 'zh' | 'en' | 'meow';
 export type ThemeId =
   | 'dark'
   | 'stone'
@@ -786,4 +786,59 @@ export interface GachaFavoriteEntry {
 export interface GachaCollectionsState {
   groups: GachaFavoriteGroup[];
   entries: GachaFavoriteEntry[];
+}
+
+export type ReleaseAssetKind = 'setup' | 'portable' | 'zip' | 'other';
+
+export interface ReleaseAssetInfo {
+  id: number;
+  name: string;
+  kind: ReleaseAssetKind;
+  size: number;
+  downloadUrl: string;
+  downloadCount: number;
+  contentType: string;
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  tagName: string;
+  releaseName: string;
+  releaseNotes: string;
+  publishedAt: string | null;
+  htmlUrl: string;
+  hasUpdate: boolean;
+  checkedAt: string;
+  routeUsed: 'direct' | 'proxy' | null;
+  assets: ReleaseAssetInfo[];
+  recommendedAsset: string | null;
+}
+
+export type UpdateDownloadState = 'idle' | 'downloading' | 'completed' | 'failed' | 'cancelled';
+
+export interface UpdateDownloadStatus {
+  state: UpdateDownloadState;
+  version: string | null;
+  assetName: string | null;
+  downloadUrl: string | null;
+  savePath: string | null;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  progress: number;
+  speedBps: number;
+  routeUsed: 'direct' | 'proxy' | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+export interface AppUpdateSnapshot {
+  currentVersion: string;
+  repoUrl: string;
+  releasesUrl: string;
+  checking: boolean;
+  lastError: string | null;
+  check: UpdateCheckResult | null;
+  download: UpdateDownloadStatus;
 }
