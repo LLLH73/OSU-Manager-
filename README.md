@@ -169,7 +169,7 @@
 
 4. **多镜像智能路由 & 本地代理探测**
    - 内置 7 大下载源与故障转移：`sayobot-auto`、`sayobot-txy`、`nekoha`、`osudirect`、`beatconnect`、`nerinyan`、`official`（完全可选 Cookie）。
-   - 自动探测本地代理（默认 `127.0.0.1:6174`）与本机 IPv6 连通性，国内镜像直连优先、海外源代理优先，支持一键全源测速。
+   - 自动探测本地代理（默认 `127.0.0.1:6174`）与本机 IPv6 连通性，国内镜像直连优先、海外源代理优先，支持一键全源测速，并提供逐块空闲保活与同镜像 HTTP `Range` (`206`) 断点续传，慢速大包下载稳定不断流。
 
 5. **Mania 谱面实景预览器**
    - 任意本地已安装 Mania 谱面均可直接预览：支持读取本地 `D:\OSU\Skins`（兼容 PerCy 超长 LN 皮肤）与内置皮肤、1–40 流速与倍速、上下落切换、可拖动 NPS 密度直方图与右侧缩略图条。
@@ -203,9 +203,9 @@
 
 前往 👉 **[GitHub Releases 最新版本](https://github.com/LLLH73/OSU-Manager-/releases/latest)**（或 [查看全部历史版本](https://github.com/LLLH73/OSU-Manager-/releases)），按需选择以下任一 Windows 发行包：
 
-- **安装版 Setup（`osu-manager-1.17.0-setup.exe`）**：标准 Windows 安装向导，支持自定义安装路径，并自动创建桌面与开始菜单快捷方式；
-- **单文件便携版（`osu-manager-1.17.0-portable.exe`）**：单文件免安装可执行程序，下载后双击即可运行；
-- **绿色免安装压缩包（`osu-manager-1.17.0-win-x64.zip`）**：解压后直接运行其中的 `osu-manager.exe`，无自解压开销、启动最快。
+- **安装版 Setup（`osu-manager-1.17.1-setup.exe`）**：标准 Windows 安装向导，支持自定义安装路径，并自动创建桌面与开始菜单快捷方式；
+- **单文件便携版（`osu-manager-1.17.1-portable.exe`）**：单文件免安装可执行程序，下载后双击即可运行；
+- **绿色免安装压缩包（`osu-manager-1.17.1-win-x64.zip`）**：解压后直接运行其中的 `osu-manager.exe`，无自解压开销、启动最快。
 
 > **本地源码目录与首次引导提示**：如果你已拉取并构建本地仓库，也可以直接运行 `release\win-unpacked\osu-manager.exe` 或双击根目录 [start-desktop.bat](start-desktop.bat) / [start.bat](start.bat)。首次启动会自动弹出 **6 步新手配置向导**，自动探测本机 `osu!stable` / `osu!lazer` 安装路径与在线代理端口（如 `6174` / `7890` / `7897` / `10808` 等，也可随时选择纯直连或手动浏览修改）；全部配置均可随时在左下角「设置」中微调，并在「关于与帮助」查看版本号或重新观看新手引导。
 
@@ -284,9 +284,9 @@ No osu! login or session cookie is required. It brings together multi-mirror bea
 
 Visit 👉 **[GitHub Releases (Latest)](https://github.com/LLLH73/OSU-Manager-/releases/latest)** (or [browse all releases](https://github.com/LLLH73/OSU-Manager-/releases)) and pick the Windows package you prefer:
 
-- **Installer Setup (`osu-manager-1.17.0-setup.exe`)**: Standard NSIS Windows installer with custom directory selection and Desktop / Start Menu shortcuts.
-- **Single-File Portable (`osu-manager-1.17.0-portable.exe`)**: Self-contained single executable with zero installation required.
-- **Portable ZIP Archive (`osu-manager-1.17.0-win-x64.zip`)**: Extract anywhere and launch `osu-manager.exe` with zero self-extraction overhead.
+- **Installer Setup (`osu-manager-1.17.1-setup.exe`)**: Standard NSIS Windows installer with custom directory selection and Desktop / Start Menu shortcuts.
+- **Single-File Portable (`osu-manager-1.17.1-portable.exe`)**: Self-contained single executable with zero installation required.
+- **Portable ZIP Archive (`osu-manager-1.17.1-win-x64.zip`)**: Extract anywhere and launch `osu-manager.exe` with zero self-extraction overhead.
 
 > If you are running from a local build, launch `release\win-unpacked\osu-manager.exe`, `start-desktop.bat`, or `start.bat`.
 

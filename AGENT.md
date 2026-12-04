@@ -48,12 +48,13 @@
 | `server/types.ts` | 后端核心类型（`AppConfig`, `UiLanguage`, `DetectedEnvironment`, `SongViewMode`, `ThemeId`, `SearchFilters`, `NormalizedBeatmapset`, `DownloadTask` 等） |
 | `server/logger.ts` | 零依赖结构化运行日志，输出至控制台与 `data/logs/server.log`（>2 MB 自动轮转至 `.1`），提供 `readRecentLogs()` |
 | `server/sources.ts` | 7 个下载镜像中英双语定义（含 `nameEn`/`shortNameEn`/`descriptionEn` 与 `getLocalizedMirrorInfo()`）：`sayobot-auto`, `sayobot-txy`, `nekoha`, `osudirect`, `beatconnect`, `nerinyan`, `official` |
-| `server/network.ts` | `undici` 多 IP 协议族直连（DNS 缓存 + IPv6 优先/双栈 Happy Eyeballs）/代理路由、`6174` 端口 TCP 探测、并发镜像测速 `benchmarkMirrors()` |
+| `server/network.ts` | `undici` 多 IP 协议族直连（DNS 缓存 + IPv6 优先/双栈 Happy Eyeballs）/代理路由、仅限响应头的 `headersTimeoutMs` 选项、`6174` 端口 TCP 探测、并发镜像测速 `benchmarkMirrors()` |
 | `server/search.ts` | `osu.direct` 主搜索 + Sayobot 故障转移、官网 URL/ID 直达、LN% 估算、PP 情景反推星数与精确过滤、本地状态注入及 `drawRandomBeatmapsets()`（Probe 0 加宽抽取 + fallback 探针 `Promise.allSettled` 并发加速） |
 | `server/pp.ts` | 后端 PP 计算引擎（对齐 `ppy/osu` 官方 Mania 准度制公式、统一直算与黄彩比模式下 `Lazer 305` / `Classic 300` 换算、LN 双判定计数及可选 `overrideEffectiveSr` 原谱实算星数覆写）与 `deriveStarBoundsFromPpFilter()` 星数区间反推 |
 | `server/maniaDifficulty.ts` | **新增**：零原生依赖精确移植 `ppy/osu` `ManiaDifficultyCalculator` (`Version => 20241007`)，读取 `.osu` 原谱精确计算 `HT` / `DT` / `NC` / 任意 `clockRate` 下的官方 Mania 星数（带 bounded LRU 缓存） |
-| `server/downloader.ts` | 并发下载队列、Magic Bytes (`PK\x03\x04`) 流首检测、自动切源重试、SSE 实时推送 |
-| `server/fastBatch.ts` | 快速跨页批量下载引擎：多镜像并发负载均衡、自动跨页扫描补齐目标数、跳过已装、IPv6/直连分流、Lazer 15 首合并 IPC 导入与节流 SSE 推送 |
+| `server/downloadStream.ts` | **新增**：共享弹性流式下载引擎（响应头与 `35s` 逐块空闲分离计时、跨分片 `PK\x03\x04` Magic 校验、Windows `'close'` 安全落盘、同镜像同路由 `206` HTTP `Range` 断点续传与 `404/410` 快速跳过） |
+| `server/downloader.ts` | 并发下载队列、复用 `streamDownloadToPartFile` 断点续传、瞬态失败镜像冷却与 `logWarn` 切源诊断、SSE 实时推送 |
+| `server/fastBatch.ts` | 快速跨页批量下载引擎：复用 `streamDownloadToPartFile` 断点续传、多镜像并发负载均衡、自动跨页扫描补齐目标数、跳过已装、IPv6/直连分流、Lazer 15 首合并 IPC 导入与节流 SSE 推送 |
 | `server/filterArchives.ts` | Filter 存档持久化管理：原子读写 `data/filter-archives.json`（上限 100 条、置顶排序、筛选条件与可选浏览位置上下文校验） |
 | `server/playlists.ts` | 音乐台歌单持久化管理：原子读写 `data/playlists.json`（上限 100 份歌单、置顶排序、曲目顺序与去重校验） |
 | `server/gachaCollections.ts` | 抽卡心动曲库与自定义多分组持久化管理：原子读写 `data/gacha-collections.json`（受保护默认分组 `default`、上限 60 分组 / 2000 首收藏，支持创建/重命名/清空/删除与单卡多分组分配） |
@@ -130,7 +131,7 @@
 | `src/components/DownloadDrawer.tsx` | 下载任务队列（含完成态预览/再加载按钮）与 Lazer 待导入队列批量导入抽屉 |
 | `src/components/FastBatchModal.tsx` | 极简纯文本「快速批量下载」工作台（目标数量 1–500、IPv6/直连分流、多镜像高并发与实时传输遥测） |
 | `src/components/LibrarySyncModal.tsx` | 双端曲库比对与 Stable→Lazer 零流量同步弹窗 |
-| `src/components/SettingsModal.tsx` | 客户端路径浏览、动态代理/IPv6 网络协议与镜像测速、`简体中文 / English / 喵~ (=^･ω･^=)` 界面语言切换（`segmented-auto` + `data-no-meow` 防截断，即时预览/取消回滚/保存持久化）、8 主题/10 预设+自由取色强调色、界面字体大小缩放 (`85%–125%`，默认 `120%`)、自定义背景图与透明度 (`4%–100%`，默认 `75%`)、动态开关、浮窗热键、可选官方 Cookie 与「关于与帮助」（`v1.17.0` 版本号、GitHub 检查更新与流式下载器、开源地址、重新观看新手引导）弹窗 |
+| `src/components/SettingsModal.tsx` | 客户端路径浏览、动态代理/IPv6 网络协议与镜像测速、`简体中文 / English / 喵~ (=^･ω･^=)` 界面语言切换（`segmented-auto` + `data-no-meow` 防截断，即时预览/取消回滚/保存持久化）、8 主题/10 预设+自由取色强调色、界面字体大小缩放 (`85%–125%`，默认 `120%`)、自定义背景图与透明度 (`4%–100%`，默认 `75%`)、动态开关、浮窗热键、可选官方 Cookie 与「关于与帮助」（`v1.17.1` 版本号、GitHub 检查更新与流式下载器、开源地址、重新观看新手引导）弹窗 |
 | `src/components/OnboardingModal.tsx` | 首次安装 6 步交互式环境配置与新手引导向导（右上角含 `中文 / EN` 快速切换、调用 `/api/config/detect-env` 探测多盘符客户端路径与本机代理端口，支持代理模式/端口预设、下载策略、实时主题/字号预览、配置摘要保存及防输入框箭头误触） |
 | `src/components/SelectField.tsx` | 统一下拉封装（支持 `<optgroup>` 嵌套匹配，解决 Chromium 原生箭头重叠问题） |
 | `src/components/gacha/gachaSketch.ts` | 参考 `Funkierry/the-masses-travels` 移植的确定性手绘 SVG 几何原语（过头抖动星环 `ring`、拱曲延展标尺 `rule`、毛笔 `brush`、光刃 `blade`、裁切角 `crops` 与星座连接） |

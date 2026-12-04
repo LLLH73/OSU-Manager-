@@ -4,6 +4,14 @@ All notable changes to **OSU!Manager! (`osu-4k-dual-downloader`)** will be docum
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.17.1] - 2026-12-04
+
+### Fixed
+- **根治大文件/慢速下载过程中自动切换镜像源并从 0% 重新下载的问题**（`server/network.ts`, `server/downloadStream.ts`, `server/downloader.ts`, `server/fastBatch.ts`）：
+  - **拆分响应头超时与流传输保活**：`server/network.ts` 新增仅作用于建连/重定向/等待响应头的 `headersTimeoutMs`（并将 Direct/Proxy Agent `headersTimeout` 提至 `30s`），移除原本覆盖整段下载耗时、导致任何超过 `90s` 的活跃下载在半途被强制中止并触发切源重下的固定 `90s` 墙钟 `AbortSignal.timeout(90_000)`；
+  - **新建共享断点续传流引擎 `server/downloadStream.ts`**：采用 `35s` 逐块空闲看门狗 (`idleTimeoutMs`)，仅在连续无数据响应时触发中断；遇到瞬时断连、空闲卡死或提前 EOF 时优先在同一镜像与同一路由上发起 `Range: bytes=N-` (`206 Partial Content`) 续传并严格校验 `Content-Range` 与磁盘字节数（最多 3 次低进度连续重连 / 12 次总续传），绝不跨镜像拼接、绝不将正常续传退回 0%；
+  - **修复流首 Magic 跨块截断、Windows 文件句柄释放与无效路由重试**：修正 `<4B` 分片导致 `PK\x03\x04` 校验误报切源的问题；统一等待 `WriteStream` `'close'` 事件确保 Windows 刷盘并释放句柄；`HTTP 404/410` 立即跳过备用路由直接切下一镜像；为 `downloader.ts` 增加 `429` (`45s`) 与 `5xx`/网络错误 (`20s`) 镜像冷却及结构化切源日志。
+
 ## [1.17.0] - 2026-12-03
 
 ### Added

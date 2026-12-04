@@ -4,11 +4,49 @@
 
 ---
 
+## Session 30 — 根治下载中自动切源重下（拆分响应头/空闲超时 + 同源 HTTP `Range` 断点续传）(`v1.17.1`)
+
+- **日期**：2026-12-04
+- **对话 ID**：`75043ccb-21b6-409a-aa00-668ff864c2d0`
+- **功能代码提交**：`4040a04`
+
+### 需求与根因排查
+1. **下载半途自动更换镜像并反复从 0% 重下根因**：
+   - 核查本机运行日志与实况任务（如 `#2062263` 在 `114 KB/s` 传输至 `44%` / `9.14 MB` 时被中断并依次切换 `sayobot-auto → sayobot-txy → nerinyan → beatconnect`）：`server/network.ts` `fetchWithRoute()` 将 `AbortSignal.timeout(timeoutMs)` 直接传入 `undiciFetch`，导致 `downloader.ts` 与 `fastBatch.ts` 传入的 `timeoutMs: 90_000` 变成覆盖**整段下载耗时**的固定 90 秒墙钟超时。只要谱面体积/网速使耗时超过 90 秒，即使数据流仍在稳定传输也会被强行 abort、删除 `.part` 并触发切源重下。
+   - 此外，原有流式读取在遭遇瞬时 TCP 重置、空闲挂起或提前 EOF 时缺乏同源 `HTTP 206 Range` 续传（实测 `sayobot-auto`、`sayobot-txy` 与 `osudirect` 均支持 `Range: bytes=N-` 返回 `206 Partial Content`，但可能省略 `Accept-Ranges` 响应头），同时存在 `<4B` 首包跨分片 Magic (`PK\x03\x04`) 误判、`downloader.ts` 未等待背压及 `'close'` 刷盘锁竞争、`HTTP 404` 冗余切路由及无镜像冷却等问题。
+2. **修复方案**：
+   - **分离响应头超时与逐块空闲看门狗**：`server/network.ts` 新增 `headersTimeoutMs`（`try/finally` 在收到 `Response` 后立即清除定时器，并将直连/代理 Agent `headersTimeout` 增至 `30s`）；
+   - **共享弹性流式引擎 `server/downloadStream.ts`**：实现 `streamDownloadToPartFile()`（`25s` 响应头超时 + `35s` 逐块空闲看门狗、跨块 `4B` ZIP Magic 校验、`WriteStream` 背压与 `'close'` 落盘等待、同镜像同路由 `206 Partial Content` 断点续传及严格的 `Content-Range` 与磁盘大小校验、`404/410` `noRouteRetry` 快速跳过）；
+   - **双下载器统一接入**：`server/downloader.ts` 与 `server/fastBatch.ts` 全部切换至 `streamDownloadToPartFile()`，并在 `downloader.ts` 补充瞬态错误镜像冷却（`429` 冷却 `45s`，`5xx`/零字节网络异常冷却 `20s`，不惩罚 `404/410`）与切源 `logWarn` 日志。
+
+### 关键变更文件
+- **新增共享流下载模块**：`server/downloadStream.ts`
+- **网络与下载核心**：`server/network.ts`、`server/downloader.ts`、`server/fastBatch.ts`
+- **版本号**：`package.json` (`1.17.1`)、`src/constants.ts`、`server/updater.ts`
+- **文档**：`CHANGELOG.md`、`AGENT.md`、`README.md`、`docs/DEVLOG.md`
+
+### 验证结果
+- **静态检查与完整构建**：`npm run typecheck` 与 `npm run build` 均以退出码 `0` 通过（Web / Server / Electron）。
+- **本地 HTTP 服务器流式集成测试 (`verify-download-fix.mjs`)**：6 组真实 `undici` + `fetchWithRoute` 测试全部通过：
+  1. 慢速活跃流超过 `5× headersTimeoutMs`（`2.2s` vs `400ms`）不断流完成，SHA-256 与 `verifyOszFile` / `verifyOszFileFast` 全过；
+  2. 流中途 TCP `socket.destroy()` 触发同源 `HTTP 206 Range` 续传，进度单调不归零，最终字节与 SHA-256 精确吻合；
+  3. 提前 EOF 截断被准确拦截并通过 `Range` 续传补齐；
+  4. 空闲卡顿超过 `idleTimeoutMs` 自动触发看门狗并经 `206` 续传完成；
+  5. `2B + 2B` 拆分 ZIP 头跨块校验无误；
+  6. `HTTP 404` 标记 `noRouteRetry=true`、忽略 `Range` 返回 `200` 自动中止清理防损坏、非 ZIP 首字节立即拒绝且不触发续传。
+- **Electron 打包与 Computer-Use (`browser` 子代理) 实机验收 (`:3729`, `1440×900`)**：
+  - 停止旧运行实例后执行 `npm run electron:pack` 生成新版 `release\win-unpacked\osu-manager.exe`（`249,975,808` 字节，`FileVersion=1.17.1`, `ProductVersion=1.17.1`）；
+  - 于隔离 `:3729` + 临时 `OSU_DL_DATA_DIR` 拉起 `osu-manager.exe`（`GET /api/health` `200`，`currentVersion: "1.17.1"`），由 `browser` 子代理在 UI 验证设置 `v1.17.1`、搜索 `#2062263` (`Parallel Universe Shifter`) 并于详情弹窗**手动指定 `osudirect` 下载**、同时排队 `#2566798` (`auto` 下载) 及打开快速批量弹窗；
+  - 实测 `#2062263` 经 `osudirect`（代理）耗时 **4 分 38 秒**（远超原 90 秒断流阈值）全程保活未切源、未回 0% 重下，最终 `100%`（`20,962,717` 字节）落盘入待导入队列（`triedMirrors: ["osudirect"]`）；`#2566798` 遇到 `nerinyan` `404` 即刻跳过重试并经 `nekoha` 完成（`2,926,080` 字节）；零控制台报错；
+  - 验收结束关闭测试 `osu-manager.exe`，确认 `:3721` / `:3729` 无残留监听且仓库真实 `data/config.json` 保持 `898` 字节未改。
+
+---
+
 ## Session 29 — 设置内 GitHub 检查更新与流式下载器 +「喵~ (=^･ω･^=)」彩蛋语言 (`v1.17.0`)
 
 - **日期**：2026-12-03
 - **对话 ID**：`af2b764e-39fb-4ed1-bd80-af6cb30367de`
-- **提交状态**：待提交（工作区已验证构建与打包）
+- **提交状态**：已提交（`1e5b6e9`）
 
 ### 需求与设计实现
 1. **设置内 GitHub 检查更新与流式下载器**：
