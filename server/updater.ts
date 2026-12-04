@@ -86,7 +86,7 @@ export function getCurrentAppVersion(): string {
   } catch {
     // Fallback to constant below
   }
-  cachedAppVersion = '1.17.0';
+  cachedAppVersion = '1.17.1';
   return cachedAppVersion;
 }
 

@@ -157,7 +157,7 @@ function getDirectAgent(ipFamily: IpFamilyMode): Agent {
     connections: 16,
     keepAliveTimeout: 30_000,
     keepAliveMaxTimeout: 120_000,
-    headersTimeout: 15_000,
+    headersTimeout: 30_000,
     bodyTimeout: 90_000,
     connect: (opts, cb) => {
       baseConnector(opts, (err, socket) => {
@@ -196,6 +196,8 @@ function getProxyAgent(host: string, port: number): ProxyAgent {
       connections: 16,
       keepAliveTimeout: 30_000,
       keepAliveMaxTimeout: 120_000,
+      headersTimeout: 30_000,
+      bodyTimeout: 90_000,
       connect: { timeout: 8000 },
     });
   }
@@ -272,13 +274,45 @@ export async function resolveRoutes(
 export async function fetchWithRoute(
   url: string,
   route: 'direct' | 'proxy',
-  init: Omit<UndiciRequestInit, 'dispatcher'> & { timeoutMs?: number; ipFamily?: IpFamilyMode } = {},
+  init: Omit<UndiciRequestInit, 'dispatcher'> & {
+    timeoutMs?: number;
+    headersTimeoutMs?: number;
+    ipFamily?: IpFamilyMode;
+  } = {},
 ): Promise<Awaited<ReturnType<typeof undiciFetch>>> {
   const cfg = getConfig();
-  const { timeoutMs = 12000, ipFamily, headers, signal, ...rest } = init;
+  const { timeoutMs = 12000, headersTimeoutMs, ipFamily, headers, signal, ...rest } = init;
   const resolvedIpFamily = ipFamily ?? cfg.ipFamily ?? 'auto';
   const dispatcher =
     route === 'proxy' ? getProxyAgent(cfg.proxyHost, cfg.proxyPort) : getDirectAgent(resolvedIpFamily);
+
+  const reqHeaders = {
+    'User-Agent': USER_AGENT,
+    ...(headers as Record<string, string> | undefined),
+  };
+
+  if (headersTimeoutMs != null && headersTimeoutMs > 0) {
+    const headersController = new AbortController();
+    const timer = setTimeout(() => {
+      headersController.abort(
+        new DOMException(`Response headers timeout (${headersTimeoutMs}ms)`, 'TimeoutError'),
+      );
+    }, headersTimeoutMs);
+    const combinedSignal = signal
+      ? AbortSignal.any([signal, headersController.signal])
+      : headersController.signal;
+    try {
+      return await undiciFetch(url, {
+        ...rest,
+        dispatcher,
+        signal: combinedSignal,
+        headers: reqHeaders,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
@@ -286,10 +320,7 @@ export async function fetchWithRoute(
     ...rest,
     dispatcher,
     signal: combinedSignal,
-    headers: {
-      'User-Agent': USER_AGENT,
-      ...(headers as Record<string, string> | undefined),
-    },
+    headers: reqHeaders,
   });
 }
 

@@ -2,18 +2,20 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DownloadStreamError, streamDownloadToPartFile } from './downloadStream.js';
 import { getConfig, PREVIEW_OSZ_CACHE_DIR, TMP_DIR } from './config.js';
 import { getServerLang, st } from './i18n.js';
 import { installToLazer, installToStable, verifyOszFile } from './installer.js';
 import { getLibraryStatus, libraryEvents } from './library.js';
 import { logError, logInfo, logWarn } from './logger.js';
-import { fetchWithRoute, getRankedMirrors, resolveRoutes } from './network.js';
+import { getRankedMirrors, resolveRoutes } from './network.js';
 import { getLocalizedMirrorInfo } from './sources.js';
 import {
   DownloadTarget,
   DownloadTask,
   DownloadVariant,
   MirrorDefinition,
+  MirrorId,
   PreferredMirror,
 } from './types.js';
 
@@ -22,7 +24,43 @@ export const downloadEvents = new EventEmitter();
 const tasks = new Map<string, DownloadTask>();
 const taskOrder: string[] = [];
 const abortControllers = new Map<string, AbortController>();
+const mirrorCooldownUntil = new Map<MirrorId, number>();
 let activeWorkers = 0;
+
+function noteMirrorSuccess(mirrorId: MirrorId): void {
+  mirrorCooldownUntil.delete(mirrorId);
+}
+
+function noteMirrorFailure(mirrorId: MirrorId, err: unknown): void {
+  if (err instanceof DownloadStreamError) {
+    if (err.statusCode === 404 || err.statusCode === 410) return;
+    if (err.statusCode === 429) {
+      mirrorCooldownUntil.set(mirrorId, Date.now() + 45_000);
+      return;
+    }
+    if (err.downloadedBytes === 0 && (err.statusCode == null || err.statusCode >= 500)) {
+      mirrorCooldownUntil.set(mirrorId, Date.now() + 20_000);
+    }
+    return;
+  }
+  mirrorCooldownUntil.set(mirrorId, Date.now() + 20_000);
+}
+
+function pickDownloadMirrors(preferred: PreferredMirror): MirrorDefinition[] {
+  const ranked = getRankedMirrors(preferred);
+  if (preferred !== 'auto') return ranked;
+  const now = Date.now();
+  const ready: MirrorDefinition[] = [];
+  const cooling: MirrorDefinition[] = [];
+  for (const m of ranked) {
+    if ((mirrorCooldownUntil.get(m.id) ?? 0) > now) {
+      cooling.push(m);
+    } else {
+      ready.push(m);
+    }
+  }
+  return [...ready, ...cooling];
+}
 
 export interface EnqueueDownloadInput {
   beatmapsetId: number;
@@ -107,12 +145,17 @@ async function downloadFromMirror(
   const cfg = getConfig();
   const url = mirror.buildDownloadUrl(task.beatmapsetId, task.variant);
   const routes = await resolveRoutes(mirror.routePolicy);
+  const mirrorName = getLocalizedMirrorInfo(mirror, getServerLang()).shortName;
 
   let lastErr: unknown = null;
   for (const route of routes) {
     if (controller.signal.aborted) {
       throw new Error(st('已取消', 'Cancelled'));
     }
+    const startedAt = Date.now();
+    let lastDownloaded = 0;
+    const routeLabel = route === 'proxy' ? st('代理', 'Proxy') : st('直连', 'Direct');
+
     try {
       const headers: Record<string, string> = {};
       if (mirror.id === 'official' && cfg.officialCookie.trim()) {
@@ -120,107 +163,102 @@ async function downloadFromMirror(
         headers.Cookie = c.includes('=') ? c : `osu_session=${c}`;
       }
 
-      const response = await fetchWithRoute(url, route, {
-        method: 'GET',
-        redirect: 'follow',
-        timeoutMs: 90_000,
+      await streamDownloadToPartFile({
+        url,
+        route,
+        partPath,
         signal: controller.signal,
         headers,
-      });
-
-      if (!response.ok || !response.body) {
-        await response.body?.cancel().catch(() => {});
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const ct = (response.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('text/html') || ct.includes('application/json')) {
-        await response.body.cancel().catch(() => {});
-        throw new Error(st(`镜像返回非谱面类型 (${ct})`, `Mirror returned non-beatmap content (${ct})`));
-      }
-
-      const totalHeader = response.headers.get('content-length');
-      const totalBytes = totalHeader ? Number(totalHeader) : null;
-      const mirrorName = getLocalizedMirrorInfo(mirror, getServerLang()).shortName;
-
-      updateTask(task.id, {
-        activeMirror: mirror.id,
-        routeUsed: route,
-        totalBytes: totalBytes && totalBytes > 0 ? totalBytes : null,
-        downloadedBytes: 0,
-        progress: 0,
-        message: st(
-          `正在通过 ${mirrorName} (${route === 'proxy' ? '代理' : '直连'}) 下载...`,
-          `Downloading via ${mirrorName} (${route === 'proxy' ? 'Proxy' : 'Direct'})...`,
-        ),
-      });
-
-      const writeStream = fs.createWriteStream(partPath);
-      const reader = response.body.getReader();
-      let downloaded = 0;
-      let checkedMagic = false;
-      let lastSpeedTick = Date.now();
-      let bytesSinceTick = 0;
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (!value || value.length === 0) continue;
-
-          if (!checkedMagic) {
-            if (value.length >= 4) {
-              checkedMagic = true;
-              if (value[0] !== 0x50 || value[1] !== 0x4b || value[2] !== 0x03 || value[3] !== 0x04) {
-                throw new Error(
-                  st(
-                    '下载流首字节非 ZIP/.osz 格式，切换备用镜像',
-                    'Stream header is not a valid ZIP/.osz archive, switching mirror',
-                  ),
-                );
-              }
-            }
-          }
-
-          writeStream.write(value);
-          downloaded += value.length;
-          bytesSinceTick += value.length;
-
-          const now = Date.now();
-          if (now - lastSpeedTick >= 220) {
-            const elapsedSec = (now - lastSpeedTick) / 1000;
-            const speedBps = Math.round(bytesSinceTick / Math.max(0.05, elapsedSec));
-            const progress = totalBytes ? Math.min(99, Math.round((downloaded / totalBytes) * 100)) : 50;
+        headersTimeoutMs: 25_000,
+        idleTimeoutMs: 35_000,
+        maxResumeAttempts: 3,
+        maxTotalResumes: 12,
+        progressIntervalMs: 220,
+        onHeaders: ({ totalBytes, resumed }) => {
+          if (!resumed) {
+            lastDownloaded = 0;
             updateTask(task.id, {
-              downloadedBytes: downloaded,
-              speedBps,
-              progress,
+              activeMirror: mirror.id,
+              routeUsed: route,
+              totalBytes: totalBytes && totalBytes > 0 ? totalBytes : null,
+              downloadedBytes: 0,
+              progress: 0,
+              speedBps: 0,
+              message: st(
+                `正在通过 ${mirrorName} (${routeLabel}) 下载...`,
+                `Downloading via ${mirrorName} (${routeLabel})...`,
+              ),
             });
-            lastSpeedTick = now;
-            bytesSinceTick = 0;
+          } else {
+            const patch: Partial<DownloadTask> = {
+              speedBps: 0,
+              message: st(
+                `正在通过 ${mirrorName} (${routeLabel}) 断点续传...`,
+                `Resuming via ${mirrorName} (${routeLabel})...`,
+              ),
+            };
+            if (totalBytes && totalBytes > 0) {
+              patch.totalBytes = totalBytes;
+            }
+            updateTask(task.id, patch);
           }
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-        await new Promise<void>((resolve) => writeStream.end(() => resolve()));
-      }
-
-      updateTask(task.id, {
-        downloadedBytes: downloaded,
-        totalBytes: totalBytes || downloaded,
-        progress: 100,
-        speedBps: 0,
+        },
+        onProgress: ({ downloadedBytes, totalBytes, progress, speedBps }) => {
+          lastDownloaded = downloadedBytes;
+          const patch: Partial<DownloadTask> = {
+            downloadedBytes,
+            speedBps,
+            progress,
+          };
+          if (totalBytes && totalBytes > 0) {
+            patch.totalBytes = totalBytes;
+          }
+          updateTask(task.id, patch);
+        },
+        onResumeAttempt: ({ attempt, maxAttempts, downloadedBytes, reason }) => {
+          lastDownloaded = downloadedBytes;
+          logWarn('download', 'Mid-stream drop detected, resuming via Range on same mirror', {
+            taskId: task.id,
+            setId: task.beatmapsetId,
+            mirror: mirror.id,
+            route,
+            attempt,
+            maxAttempts,
+            downloadedBytes,
+            reason,
+          });
+          updateTask(task.id, {
+            speedBps: 0,
+            message: st(
+              `连接波动，正在 ${mirrorName} 断点续传 (#${attempt})...`,
+              `Connection hiccup, resuming ${mirrorName} (#${attempt})...`,
+            ),
+          });
+        },
       });
 
       return { routeUsed: route };
     } catch (err) {
       lastErr = err;
-      try {
-        if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
-      } catch {
-        // Ignore temp file cleanup
+      const statusCode = err instanceof DownloadStreamError ? err.statusCode : undefined;
+      const downloadedBytes =
+        err instanceof DownloadStreamError ? err.downloadedBytes : lastDownloaded;
+      if (!controller.signal.aborted) {
+        logWarn('download', 'Mirror route attempt failed', {
+          taskId: task.id,
+          setId: task.beatmapsetId,
+          mirror: mirror.id,
+          route,
+          statusCode,
+          downloadedBytes,
+          elapsedMs: Date.now() - startedAt,
+          reason: err instanceof Error ? err.message : String(err),
+        });
       }
       if (controller.signal.aborted) throw err;
+      if (err instanceof DownloadStreamError && err.noRouteRetry) {
+        break;
+      }
     }
   }
 
@@ -238,7 +276,7 @@ async function processTask(taskId: string): Promise<void> {
   abortControllers.set(taskId, controller);
 
   const partPath = path.join(TMP_DIR, `${taskId}.osz.part`);
-  const mirrors = getRankedMirrors(task.preferredMirror);
+  const mirrors = pickDownloadMirrors(task.preferredMirror);
 
   try {
     updateTask(taskId, {
@@ -251,7 +289,8 @@ async function processTask(taskId: string): Promise<void> {
     let downloaded = false;
     let lastError = st('所有镜像均下载失败', 'All mirrors failed to download');
 
-    for (const mirror of mirrors) {
+    for (let i = 0; i < mirrors.length; i += 1) {
+      const mirror = mirrors[i];
       if (controller.signal.aborted) {
         throw new Error(st('任务已取消', 'Task cancelled'));
       }
@@ -272,11 +311,14 @@ async function processTask(taskId: string): Promise<void> {
         if (!check.valid) {
           throw new Error(check.reason || st('.osz 校验失败', '.osz verification failed'));
         }
+        noteMirrorSuccess(mirror.id);
         cacheOszForPreview(partPath, task.beatmapsetId);
         downloaded = true;
         break;
       } catch (err) {
-        lastError = `${mirrorName}: ${err instanceof Error ? err.message : String(err)}`;
+        const errReason = err instanceof Error ? err.message : String(err);
+        lastError = `${mirrorName}: ${errReason}`;
+        noteMirrorFailure(mirror.id, err);
         try {
           if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
         } catch {
@@ -284,6 +326,16 @@ async function processTask(taskId: string): Promise<void> {
         }
         if (controller.signal.aborted) {
           throw new Error(st('任务已取消', 'Task cancelled'));
+        }
+        if (i + 1 < mirrors.length) {
+          const nextMirror = mirrors[i + 1];
+          logWarn('download', 'Switching to next backup mirror', {
+            taskId,
+            setId: task.beatmapsetId,
+            fromMirror: mirror.id,
+            toMirror: nextMirror.id,
+            reason: errReason,
+          });
         }
       }
     }

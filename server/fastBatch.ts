@@ -17,9 +17,9 @@ import {
   libraryEvents,
   rescanLibrary,
 } from './library.js';
+import { DownloadStreamError, streamDownloadToPartFile } from './downloadStream.js';
 import { logError, logInfo, logWarn } from './logger.js';
 import {
-  fetchWithRoute,
   getLastHostIpFamily,
   getRankedMirrors,
   resolveRoutes,
@@ -461,6 +461,8 @@ async function downloadItemFromMirror(
       throw new Error(st('已暂停或取消', 'Paused or cancelled'));
     }
     const startedAt = Date.now();
+    let lastDownloaded = 0;
+
     try {
       const headers: Record<string, string> = {};
       if (mirror.id === 'official' && cfg.officialCookie.trim()) {
@@ -468,123 +470,104 @@ async function downloadItemFromMirror(
         headers.Cookie = c.includes('=') ? c : `osu_session=${c}`;
       }
 
-      const response = await fetchWithRoute(url, route, {
-        method: 'GET',
-        redirect: 'follow',
-        timeoutMs: 90_000,
-        ipFamily: job.options.ipFamily,
+      const result = await streamDownloadToPartFile({
+        url,
+        route,
+        partPath,
         signal: controller.signal,
         headers,
-      });
-
-      if (!response.ok || !response.body) {
-        const status = response.status;
-        await response.body?.cancel().catch(() => {});
-        noteMirrorFailure(mirror.id, status);
-        throw new Error(`HTTP ${status}`);
-      }
-
-      const ct = (response.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('text/html') || ct.includes('application/json')) {
-        await response.body.cancel().catch(() => {});
-        noteMirrorFailure(mirror.id);
-        throw new Error(st(`镜像返回非谱面内容 (${ct})`, `Mirror returned non-beatmap content (${ct})`));
-      }
-
-      const totalHeader = response.headers.get('content-length');
-      const totalBytes = totalHeader ? Number(totalHeader) : null;
-      const ipVersion =
-        route === 'direct'
-          ? getLastHostIpFamily(response.url || url) ?? getLastHostIpFamily(url)
-          : null;
-
-      item.mirror = mirror.id;
-      item.routeUsed = route;
-      item.ipVersion = ipVersion;
-      item.totalBytes = totalBytes && totalBytes > 0 ? totalBytes : null;
-      item.downloadedBytes = 0;
-      item.progress = 0;
-      scheduleEmit(false);
-
-      const writeStream = fs.createWriteStream(partPath, { highWaterMark: 262_144 });
-      const reader = response.body.getReader();
-      let downloaded = 0;
-      let checkedMagic = false;
-      let lastTickAt = Date.now();
-      let bytesSinceTick = 0;
-
-      const onAbort = () => writeStream.destroy();
-      controller.signal.addEventListener('abort', onAbort, { once: true });
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (!value || value.length === 0) continue;
-
-          if (!checkedMagic && value.length >= 4) {
-            checkedMagic = true;
-            if (
-              value[0] !== 0x50 ||
-              value[1] !== 0x4b ||
-              value[2] !== 0x03 ||
-              value[3] !== 0x04
-            ) {
-              noteMirrorFailure(mirror.id);
-              throw new Error(st('首字节非 ZIP/.osz 格式', 'Stream header is not a valid ZIP/.osz archive'));
+        ipFamily: job.options.ipFamily,
+        headersTimeoutMs: 25_000,
+        idleTimeoutMs: 35_000,
+        maxResumeAttempts: 3,
+        maxTotalResumes: 12,
+        progressIntervalMs: 200,
+        onHeaders: ({ totalBytes, responseUrl, resumed }) => {
+          if (!resumed) {
+            lastDownloaded = 0;
+            const ipVersion =
+              route === 'direct'
+                ? getLastHostIpFamily(responseUrl || url) ?? getLastHostIpFamily(url)
+                : null;
+            item.mirror = mirror.id;
+            item.routeUsed = route;
+            item.ipVersion = ipVersion;
+            item.totalBytes = totalBytes && totalBytes > 0 ? totalBytes : null;
+            item.downloadedBytes = 0;
+            item.progress = 0;
+            item.speedBps = 0;
+          } else {
+            if (totalBytes && totalBytes > 0) {
+              item.totalBytes = totalBytes;
             }
+            item.speedBps = 0;
           }
-
-          if (!writeStream.destroyed && !writeStream.write(value)) {
-            await new Promise<void>((resolve) => {
-              const finishDrain = () => {
-                writeStream.off('drain', finishDrain);
-                writeStream.off('close', finishDrain);
-                writeStream.off('error', finishDrain);
-                resolve();
-              };
-              writeStream.once('drain', finishDrain);
-              writeStream.once('close', finishDrain);
-              writeStream.once('error', finishDrain);
-            });
+          scheduleEmit(false);
+        },
+        onProgress: ({ downloadedBytes, totalBytes, progress, speedBps }) => {
+          lastDownloaded = downloadedBytes;
+          item.downloadedBytes = downloadedBytes;
+          item.speedBps = speedBps;
+          item.progress = progress;
+          if (totalBytes && totalBytes > 0) {
+            item.totalBytes = totalBytes;
           }
-
-          downloaded += value.length;
-          bytesSinceTick += value.length;
-
-          const now = Date.now();
-          if (now - lastTickAt >= 200) {
-            const sec = (now - lastTickAt) / 1000;
-            item.downloadedBytes = downloaded;
-            item.speedBps = Math.round(bytesSinceTick / Math.max(0.05, sec));
-            item.progress = totalBytes ? Math.min(99, Math.round((downloaded / totalBytes) * 100)) : 55;
-            lastTickAt = now;
-            bytesSinceTick = 0;
-            scheduleEmit(false);
-          }
-        }
-      } finally {
-        controller.signal.removeEventListener('abort', onAbort);
-        await reader.cancel().catch(() => {});
-        if (!writeStream.destroyed) {
-          await new Promise<void>((resolve) => writeStream.end(() => resolve()));
-        }
-      }
+          scheduleEmit(false);
+        },
+        onResumeAttempt: ({ attempt, maxAttempts, downloadedBytes, reason }) => {
+          lastDownloaded = downloadedBytes;
+          item.speedBps = 0;
+          logWarn('fast-batch', 'Mid-stream drop detected, resuming via Range on same mirror', {
+            jobId: job.jobId,
+            setId: item.beatmapsetId,
+            mirror: mirror.id,
+            route,
+            attempt,
+            maxAttempts,
+            downloadedBytes,
+            reason,
+          });
+          scheduleEmit(false);
+        },
+      });
 
       if (controller.signal.aborted) {
         throw new Error(st('已暂停或取消', 'Paused or cancelled'));
       }
 
-      item.downloadedBytes = downloaded;
-      item.totalBytes = totalBytes || downloaded;
+      item.downloadedBytes = result.downloadedBytes;
+      item.totalBytes = result.totalBytes;
       item.progress = 100;
       item.speedBps = 0;
-      noteMirrorSuccess(mirror.id, downloaded, Date.now() - startedAt);
+      noteMirrorSuccess(mirror.id, result.downloadedBytes, Date.now() - startedAt);
       return;
     } catch (err) {
       lastErr = err;
+      const statusCode = err instanceof DownloadStreamError ? err.statusCode : undefined;
+      const noRouteRetry = err instanceof DownloadStreamError && err.noRouteRetry;
+      const downloadedBytes =
+        err instanceof DownloadStreamError ? err.downloadedBytes : lastDownloaded;
+
+      if (!noRouteRetry) {
+        noteMirrorFailure(mirror.id, statusCode);
+      }
+
+      if (!controller.signal.aborted && !job.pauseRequested && !job.stopRequested) {
+        logWarn('fast-batch', 'Mirror route attempt failed', {
+          jobId: job.jobId,
+          setId: item.beatmapsetId,
+          mirror: mirror.id,
+          route,
+          statusCode,
+          downloadedBytes,
+          elapsedMs: Date.now() - startedAt,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+
       await fs.promises.unlink(partPath).catch(() => {});
       if (controller.signal.aborted) throw err;
+      if (noRouteRetry) break;
     }
   }
 
@@ -613,7 +596,8 @@ async function processFastBatchItem(job: FastBatchJob, beatmapsetId: number): Pr
     let downloadedOk = false;
     let lastError = st('所有镜像均下载失败', 'All mirrors failed to download');
 
-    for (const mirror of mirrors) {
+    for (let i = 0; i < mirrors.length; i += 1) {
+      const mirror = mirrors[i];
       if (controller.signal.aborted || job.pauseRequested || job.stopRequested) {
         throw new Error(st('已暂停或停止', 'Paused or stopped'));
       }
@@ -632,10 +616,21 @@ async function processFastBatchItem(job: FastBatchJob, beatmapsetId: number): Pr
         downloadedOk = true;
         break;
       } catch (err) {
-        lastError = `${mirrorName}: ${err instanceof Error ? err.message : String(err)}`;
+        const errReason = err instanceof Error ? err.message : String(err);
+        lastError = `${mirrorName}: ${errReason}`;
         await fs.promises.unlink(partPath).catch(() => {});
         if (controller.signal.aborted || job.pauseRequested || job.stopRequested) {
           throw new Error(st('已暂停或停止', 'Paused or stopped'));
+        }
+        if (i + 1 < mirrors.length) {
+          const nextMirror = mirrors[i + 1];
+          logWarn('fast-batch', 'Switching to next backup mirror', {
+            jobId: job.jobId,
+            setId: beatmapsetId,
+            fromMirror: mirror.id,
+            toMirror: nextMirror.id,
+            reason: errReason,
+          });
         }
       } finally {
         mirrorInFlight.set(mirror.id, Math.max(0, (mirrorInFlight.get(mirror.id) ?? 1) - 1));
